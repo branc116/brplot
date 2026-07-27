@@ -173,6 +173,23 @@
 
 #if NOB_HAS_PTRACE_CACHE
 #    include <sys/ptrace.h>
+//   For some reason tinyc defines these
+#    if defined(__TINYC__)
+#        undef PTRACE_GETREGSET
+#        undef PTRACE_GETSIGMASK
+#        undef PTRACE_GET_RSEQ_CONFIGURATION
+#        undef PTRACE_GET_SYSCALL_INFO
+#        undef PTRACE_GET_SYSCALL_USER_DISPATCH_CONFIG
+#        undef PTRACE_INTERRUPT
+#        undef PTRACE_LISTEN
+#        undef PTRACE_PEEKSIGINFO
+#        undef PTRACE_SECCOMP_GET_FILTER
+#        undef PTRACE_SECCOMP_GET_METADATA
+#        undef PTRACE_SEIZE
+#        undef PTRACE_SETREGSET
+#        undef PTRACE_SETSIGMASK
+#        undef PTRACE_SET_SYSCALL_USER_DISPATCH_CONFIG
+#    endif
 #    include <linux/ptrace.h>
 #    include <signal.h>
 #endif

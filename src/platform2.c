@@ -93,21 +93,21 @@ typedef struct {
 } brpl_x11_XVisualInfo;
 
 typedef struct {
-    brpl_x11_Pixmap background_pixmap;  /* background or brpl_x11_None or ParentRelative */
-    unsigned long background_pixel;  /* background pixel */
-    brpl_x11_Pixmap border_pixmap;  /* border of the window */
-    unsigned long border_pixel;  /* border pixel value */
-    int bit_gravity;    /* one of bit gravity values */
-    int win_gravity;    /* one of the window gravity values */
-    int backing_store;    /* NotUseful, WhenMapped, Always */
-    unsigned long backing_planes;/* planes to be preserved if possible */
-    unsigned long backing_pixel;/* value to use in restoring planes */
-    brpl_x11_Bool save_under;    /* should bits under be saved? (popups) */
-    long event_mask;    /* set of events that should be saved */
-    long do_not_propagate_mask;  /* set of events that should not propagate */
-    brpl_x11_Bool override_redirect;  /* boolean value for override-redirect */
-    brpl_x11_Colormap colormap;    /* color map to be associated with window */
-    brpl_x11_Cursor cursor;    /* cursor to be displayed (or brpl_x11_None) */
+  brpl_x11_Pixmap background_pixmap;  /* background or brpl_x11_None or ParentRelative */
+  unsigned long background_pixel;  /* background pixel */
+  brpl_x11_Pixmap border_pixmap;  /* border of the window */
+  unsigned long border_pixel;  /* border pixel value */
+  int bit_gravity;    /* one of bit gravity values */
+  int win_gravity;    /* one of the window gravity values */
+  int backing_store;    /* NotUseful, WhenMapped, Always */
+  unsigned long backing_planes;/* planes to be preserved if possible */
+  unsigned long backing_pixel;/* value to use in restoring planes */
+  brpl_x11_Bool save_under;    /* should bits under be saved? (popups) */
+  long event_mask;    /* set of events that should be saved */
+  long do_not_propagate_mask;  /* set of events that should not propagate */
+  brpl_x11_Bool override_redirect;  /* boolean value for override-redirect */
+  brpl_x11_Colormap colormap;    /* color map to be associated with window */
+  brpl_x11_Cursor cursor;    /* cursor to be displayed (or brpl_x11_None) */
 } brpl_x11_XSetWindowAttributes;
 
 typedef struct {
@@ -161,8 +161,8 @@ typedef struct {
 } brpl_x11_XClassHint;
 
 typedef struct _XComposeStatus {
-    brpl_x11_XPointer compose_ptr;  /* state table pointer */
-    int chars_matched;    /* match state */
+  brpl_x11_XPointer compose_ptr;  /* state table pointer */
+  int chars_matched;    /* match state */
 } brpl_x11_XComposeStatus;
 
 typedef int (*brpl_x11_XErrorHandler)(brpl_x11_Display* d, brpl_x11_XErrorEvent* error);
