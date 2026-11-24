@@ -62,6 +62,7 @@ void br_plotter_init(br_plotter_t* br) {
   br_data_construct(&br->uiw.sp, &br->uiw.anims, &br->serieses);
   br_mesh_construct(&br->uiw.shaders, &br->ui.debug, &br->uiw.theme, &br->uiw.anims);
   br_plot_construct(&br->uiw.anims);
+  br_camera_init(&br->uiw.anims);
   br->ui.default_grid_line_thickenss = 1.5f;
 
 #if BR_HAS_HOTRELOAD
@@ -515,34 +516,6 @@ int br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t kind) {
   return camera_i;
 }
 
-int br_plotter_add_plot_2d(br_plotter_t* br) {
-  float padding = 4.f;
-  br_size_t window_size = BR_SIZEI_TOF(br->uiw.pl.viewport.size);
-  br_extent_t ex = BR_EXTENT(padding, padding, window_size.width - padding*2, window_size.height - padding*2);
-  br_anims_t* anims = &br->uiw.anims;
-  br_drawable_t drawable = {
-    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
-    .thickness_ah = br_animf_new(anims, 0.5f, 0.5f),
-    .camera_i = br_plotter_add_camera(br, br_camera_2d),
-    .kind = br_drawable_grid,
-    .visible_ah = br_animf_new(anims, 1, 1),
-  };
-  int drawable_i = brfl_push(br->drawables, drawable);
-  br_plot_t plot = {
-    .first_drawable_i = drawable_i,
-  };
-  br_plot_create_texture(&plot, ex);
-  plot.resizable_handle = brui_resizable_new2(&br->uiw.resizables, ex, 0, (brui_resizable_t) { .tag = 100, .title_enabled = true });
-#if defined(__EMSCRIPTEN__)
-  brui_resizable_maximize(plot.resizable_handle, true);
-#endif
-  plot.menu_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(0, 0, 300, ex.height), plot.resizable_handle, (brui_resizable_t) { .tag = 101 });
-  brui_resizable_show(plot.menu_resizable_handle, false);
-  plot.legend_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(ex.width - 110, 10, 100, 60), plot.resizable_handle, (brui_resizable_t) { .tag = 102 });
-  br_da_push_t(int, (br->plots), plot);
-  return br->plots.len - 1;
-}
-
 typedef struct {
   float l, r;
   float thick;
@@ -651,10 +624,10 @@ void br_plotter_grid_draw(br_plotter_t* plotter, int drawable_i, br_u32 texture_
             float l = line_thicks[i].l;
             float r = line_thicks[i].r;
             br_shader_grid_push_quad(grid, (br_shader_grid_el_t[4]) {
-                { .vert = BR_VEC3(l,  1.f, -1.f/thick) },
-                { .vert = BR_VEC3(r,  1.f,  1.f/thick) },
-                { .vert = BR_VEC3(r, -1.f,  1.f/thick) },
-                { .vert = BR_VEC3(l, -1.f, -1.f/thick) },
+              { .vert = BR_VEC3(l,  1.f, -1.f/thick) },
+              { .vert = BR_VEC3(r,  1.f,  1.f/thick) },
+              { .vert = BR_VEC3(r, -1.f,  1.f/thick) },
+              { .vert = BR_VEC3(l, -1.f, -1.f/thick) },
             });
           }
         }
@@ -665,10 +638,10 @@ void br_plotter_grid_draw(br_plotter_t* plotter, int drawable_i, br_u32 texture_
             float d = line_thicks[i].l;
             float u = line_thicks[i].r;
             br_shader_grid_push_quad(grid, (br_shader_grid_el_t[4]) {
-                { .vert = BR_VEC3(-1.f, u, -1.f/thick) },
-                { .vert = BR_VEC3( 1.f, u, -1.f/thick) },
-                { .vert = BR_VEC3( 1.f, d,  1.f/thick) },
-                { .vert = BR_VEC3(-1.f, d,  1.f/thick) },
+              { .vert = BR_VEC3(-1.f, u, -1.f/thick) },
+              { .vert = BR_VEC3( 1.f, u, -1.f/thick) },
+              { .vert = BR_VEC3( 1.f, d,  1.f/thick) },
+              { .vert = BR_VEC3(-1.f, d,  1.f/thick) },
             });
           }
         }
@@ -724,31 +697,34 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
         BR_TODO("Drawable %d", drawable.kind);
       } break;
     }
+    has_more = false;
   }
 }
 
-
-int br_plotter_add_plot_3d(br_plotter_t* br) {
-  float padding = 4;
-  br_extent_t ex = BR_EXTENT(padding, padding, (float)(br->uiw.pl.viewport.width) - 2.f * padding, (float)(br->uiw.pl.viewport.height) - 2.f * padding);
-  br_plot_t plot = {
-    .follow = false,
-    .ddd =  {
-      .up = BR_VEC3(0, 1, 0),
-      .fov_y = 1,
-      .near_plane = 0.1f,
-      .far_plane = 1e3f,
-    }
+int br_plotter_add_plot(br_plotter_t* br, br_camera_kind_t camera_kind) {
+  float padding = 4.f;
+  br_size_t window_size = BR_SIZEI_TOF(br->uiw.pl.viewport.size);
+  br_extent_t ex = BR_EXTENT(padding, padding, window_size.width - padding*2, window_size.height - padding*2);
+  br_anims_t* anims = &br->uiw.anims;
+  br_drawable_t drawable = {
+    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+    .thickness_ah = br_animf_new(anims, 0.5f, 0.5f),
+    .camera_i = br_plotter_add_camera(br, camera_kind),
+    .kind = br_drawable_grid,
+    .visible_ah = br_animf_new(anims, 1, 1),
   };
-  plot.ddd.eye_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 100));
-  br_anim_slerp(&br->uiw.anims, plot.ddd.eye_ah, true);
-  plot.ddd.target_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 0));
-  br_anim_slerp_origin(&br->uiw.anims, plot.ddd.eye_ah, plot.ddd.target_ah);
+  int drawable_i = brfl_push(br->drawables, drawable);
+  br_plot_t plot = {
+    .first_drawable_i = drawable_i,
+  };
   br_plot_create_texture(&plot, ex);
-  plot.resizable_handle = brui_resizable_new(&br->uiw.resizables, ex, 0);
-  plot.menu_resizable_handle = brui_resizable_new(&br->uiw.resizables, BR_EXTENT(0, 0, 300, ex.height), plot.resizable_handle);
+  plot.resizable_handle = brui_resizable_new2(&br->uiw.resizables, ex, 0, (brui_resizable_t) { .tag = 100, .title_enabled = true });
+#if defined(__EMSCRIPTEN__)
+  brui_resizable_maximize(plot.resizable_handle, true);
+#endif
+  plot.menu_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(0, 0, 300, ex.height), plot.resizable_handle, (brui_resizable_t) { .tag = 101 });
   brui_resizable_show(plot.menu_resizable_handle, false);
-  plot.legend_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(ex.width - 110, 10, 100, 60), plot.resizable_handle, (brui_resizable_t) { 0 });
+  plot.legend_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(ex.width - 110, 10, 100, 60), plot.resizable_handle, (brui_resizable_t) { .tag = 102 });
   br_da_push_t(int, (br->plots), plot);
   return br->plots.len - 1;
 }
@@ -776,33 +752,7 @@ void br_plotter_data_remove(br_plotter_t* br, int group_id) {
 }
 
 void br_plotter_frame_end(br_plotter_t* br) {
-  brfl_foreach(i, br->groups) {
-    if (br->groups.arr[i].is_new == false) continue;
-    bool any_added = false;
-    for (int j = 0; j < br->plots.len; ++j) {
-      if (br->plots.arr[j].kind == br_plot_kind_2d && br->groups.arr[i].kind == br_data_kind_2d) {
-        br_da_push_t(int, br->plots.arr[j].data_info, br_plot_data(br->groups.arr[i].group_id));
-        any_added = true;
-      } else if (br->plots.arr[j].kind == br_plot_kind_3d) {
-        br_da_push_t(int, br->plots.arr[j].data_info, br_plot_data(br->groups.arr[i].group_id));
-        any_added = true;
-      }
-    }
-    if (false == any_added) {
-      switch (br->groups.arr[i].kind) {
-        case br_data_kind_2d: {
-          int id = br_plotter_add_plot_2d(br);
-          br_da_push_t(int, br->plots.arr[id].data_info, br_plot_data(br->groups.arr[i].group_id));
-        } break;
-        case br_data_kind_3d: {
-          int id = br_plotter_add_plot_3d(br);
-          br_da_push_t(int, br->plots.arr[id].data_info, br_plot_data(br->groups.arr[i].group_id));
-        } break;
-        default: BR_UNREACHABLE("Kind: %d", br->groups.arr[i].kind);
-      }
-    }
-    br->groups.arr[i].is_new = false;
-  }
+  (void)br;
 }
 
 void br_plotter_export(br_plotter_t const* br, char const * path) {
@@ -832,32 +782,14 @@ void br_plotter_export_csv(br_plotter_t const* br, char const* path) {
 
 void br_plotter_datas_deinit(br_plotter_t* br) {
   br_datas_deinit(&br->groups);
-  for (int i = 0; i < br->plots.len; ++i) {
-    br->plots.arr[i].data_info.len = 0;
-  }
   br_dagens_free(&br->dagens);
 }
 
 void br_plotter_datas_deinit_in_plot(br_plotter_t* br, int plot_id) {
-  br_plot_t* plot = &br_da_get(br->plots, plot_id);
-  for (int i = 0; i < plot->data_info.len; ++i) {
-    br_plot_data_t pd = br_da_get(plot->data_info, i);
-    br_anim_delete(&br->uiw.anims, pd.thickness_multiplyer_ah);
-    br_data_remove(&br->groups, pd.group_id);
-    for (int j = 0; j < br->plots.len; ++j) {
-      if (plot_id == j) continue;
-      br_plot_t* plot2 = &br_da_get(br->plots, j);
-      br_da_remove_feeld(plot2->data_info, group_id, pd.group_id);
-    }
-  }
-  plot->data_info.len = 0;
+  BR_TODO("Remove drawables in plot");
 }
 void br_plotter_datas_empty_in_plot(br_plotter_t* br, int plot_id) {
-  br_plot_t* plot = &br_da_get(br->plots, plot_id);
-  for (int i = 0; i < plot->data_info.len; ++i) {
-    br_plot_data_t pd = br_da_get(plot->data_info, i);
-    br_data_empty(br_data_get1(br->groups, pd.group_id));
-  }
+  BR_TODO("Empty data in drawables in plot");
 }
 
 void br_on_fatal_error(void) {

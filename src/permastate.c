@@ -30,9 +30,6 @@ typedef struct br_data_save_t {
 } brps_copy_t;
 
 static void brps_copy_deinit(brps_copy_t copy) {
-  for (int i = 0; i < copy.plots.len; ++i) {
-    br_da_free(copy.plots.arr[i].data_info);
-  }
   br_da_free(copy.plots);
   brsp_free(&copy.sp);
   br_anims_delete(&copy.anims);
@@ -107,58 +104,20 @@ static void brps_plot_save(br_plotter_t const* br, brps_copy_t* save, int plot_i
   br_plot_t plot = br_da_get(br->plots, plot_id);
   if (plot.is_deleted) return;
   br_plot_t copy_plot = plot;
-  copy_plot.data_info.arr = NULL;
-  copy_plot.data_info.len = 0;
-  copy_plot.data_info.cap = 0;
-  br_da_copy(copy_plot.data_info, plot.data_info);
-  for (int i = 0; i < copy_plot.data_info.len; ++i) {
-    br_plot_data_t* data = &br_da_get(copy_plot.data_info, i);
-    data->thickness_multiplyer_ah = brps_anim_save(br, save, data->thickness_multiplyer_ah);
-  }
   // TODO: Parent of plot can be something other than root..
   copy_plot.resizable_handle = brps_resizable_save(br, save, plot.resizable_handle, 0);
   copy_plot.menu_resizable_handle = brps_resizable_save(br, save, plot.menu_resizable_handle, copy_plot.resizable_handle);
   copy_plot.legend_resizable_handle = brps_resizable_save(br, save, plot.legend_resizable_handle, copy_plot.resizable_handle);
-  switch (plot.kind) {
-    case br_plot_kind_2d: {
-      copy_plot.dd.zoom_ah = brps_anim_save(br, save, plot.dd.zoom_ah);
-      copy_plot.dd.offset_ah = brps_anim_save(br, save, plot.dd.offset_ah);
-    } break;
-    case br_plot_kind_3d: {
-      copy_plot.ddd.eye_ah = brps_anim_save(br, save, plot.ddd.eye_ah);
-      copy_plot.ddd.target_ah = brps_anim_save(br, save, plot.ddd.target_ah);
-    } break;
-    default: BR_UNREACHABLE("plot.kind: %d", plot.kind);
-  }
   br_da_push_t(int, save->plots, copy_plot);
 }
 static void brps_plot_load(br_plotter_t* br, brps_copy_t const* save, int plot_id) {
   br_plot_t plot = br_da_get(save->plots, plot_id);
   if (plot.is_deleted) return;
   br_plot_t copy_plot = plot;
-  copy_plot.data_info.arr = NULL;
-  copy_plot.data_info.len = 0;
-  copy_plot.data_info.cap = 0;
-  br_da_copy(copy_plot.data_info, plot.data_info);
-  for (int i = 0; i < copy_plot.data_info.len; ++i) {
-    br_plot_data_t* data = &br_da_get(copy_plot.data_info, i);
-    data->thickness_multiplyer_ah = brps_anim_load(br, save, data->thickness_multiplyer_ah);
-  }
   // TODO: Parent of plot can be something other than root..
   copy_plot.resizable_handle = brps_resizable_load(br, save, plot.resizable_handle, 0);
   copy_plot.menu_resizable_handle = brps_resizable_load(br, save, plot.menu_resizable_handle, copy_plot.resizable_handle);
   copy_plot.legend_resizable_handle = brps_resizable_load(br, save, plot.legend_resizable_handle, copy_plot.resizable_handle);
-  switch (plot.kind) {
-    case br_plot_kind_2d: {
-      copy_plot.dd.zoom_ah = brps_anim_load(br, save, plot.dd.zoom_ah);
-      copy_plot.dd.offset_ah = brps_anim_load(br, save, plot.dd.offset_ah);
-    } break;
-    case br_plot_kind_3d: {
-      copy_plot.ddd.eye_ah = brps_anim_load(br, save, plot.ddd.eye_ah);
-      copy_plot.ddd.target_ah = brps_anim_load(br, save, plot.ddd.target_ah);
-    } break;
-    default: BR_UNREACHABLE("plot.kind: %d", plot.kind);
-  }
   br_da_push_t(int, br->plots, copy_plot);
 }
 
@@ -226,9 +185,6 @@ static bool brps_project_fwrite(BR_FILE* file, br_plotter_t const* br) {
   brps_plotter_save(br, &copy);
 
   br_da_write(file, copy.plots);
-  for (int i = 0; i < copy.plots.len; ++i) {
-    br_da_write(file, copy.plots.arr[i].data_info);
-  }
   brsp_write(file, &copy.sp);
   br_anim_save(file, &copy.anims);
 
@@ -254,12 +210,6 @@ static bool brps_project_fread(BR_FILE* file, br_plotter_t* br) {
   brps_copy_t copy = { 0 };
 
   br_da_read(file, copy.plots);
-  for (int i = 0; i < copy.plots.len; ++i) {
-    copy.plots.arr[i].data_info.arr = NULL;
-  }
-  for (int i = 0; i < copy.plots.len; ++i) {
-    br_da_read(file, copy.plots.arr[i].data_info);
-  }
   brsp_read(file, &copy.sp);
   br_anim_load(file, &copy.anims);
   brfl_read(file, copy.resizables, err);

@@ -17,23 +17,9 @@ void br_plot_construct(br_anims_t* anims) {
   br_plot_state.anims = anims;
 }
 
-br_plot_data_t br_plot_data(int group_id) {
-  br_plot_data_t ret;
-  ret.group_id = group_id;
-  ret.thickness_multiplyer_ah = br_animf_new(br_plot_state.anims, 0.f, 1.f);
-  return ret;
-}
-
-bool br_plot_data_is_visible(br_plot_data_t pd) {
-  return br_da_get(br_plot_state.anims->all, pd.thickness_multiplyer_ah).f.target > 0.1f;
-}
-
 void br_plot_deinit(br_plot_t* plot) {
-  br_da_free(plot->data_info);
   brui_resizable_delete(plot->resizable_handle);
   brgl_destroy_framebuffer(plot->texture_id);
-  br_anim_delete(br_plot_state.anims, plot->ddd.eye_ah);
-  br_anim_delete(br_plot_state.anims, plot->ddd.target_ah);
 }
 
 void br_plot_create_texture(br_plot_t* br, br_extent_t extent) {
@@ -41,11 +27,7 @@ void br_plot_create_texture(br_plot_t* br, br_extent_t extent) {
 }
 
 void br_plot_remove_group(br_plot_t* plot, int group_id) {
-  for (int j = 0; j < plot->data_info.len; ++j) {
-    br_plot_data_t pd = br_da_get(plot->data_info, j);
-    if (pd.group_id == group_id) br_anim_delete(br_plot_state.anims, pd.thickness_multiplyer_ah);
-  }
-  br_da_remove_feeld(plot->data_info, group_id, group_id);
+  BR_TODO("Rename this to remove drawable");
 }
 
 void br_plots_remove_group(br_plots_t plots, int group) {
@@ -55,15 +37,20 @@ void br_plots_remove_group(br_plots_t plots, int group) {
 }
 
 void br_plots_focus_visible(br_plots_t plots, br_datas_t const groups) {
+  BR_TODO("Focus visible");
+  /*
   for (int i = 0; i < plots.len; ++i) {
     br_plot_t* plot = &br_da_get(plots, i);
     if (plot->kind != br_plot_kind_2d) continue;
     br_extent_t extent = brgl_framebuffer_last_draw_extent(plot->texture_id);
     br_plot_focus_visible(plot, groups, extent);
   }
+  */
 }
 
 void br_plot_focus_visible(br_plot_t* plot, br_datas_t const groups, br_extent_t ex) {
+  BR_TODO("Focus visible");
+  /*
   if (plot->data_info.len == 0) return;
   (void)ex;
 
@@ -156,5 +143,6 @@ void br_plot_focus_visible(br_plot_t* plot, br_datas_t const groups, br_extent_t
     } break;
     default: BR_UNREACHABLE("Plot kind: %d", plot->kind);
   }
+  */
 }
 

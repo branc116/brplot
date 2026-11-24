@@ -11,7 +11,6 @@
 #include "src/br_anim.h"
 #include "src/br_series.h"
 #include "src/br_camera.h"
-#include "include/br_free_list_header.h"
 
 // Memory[MB] - MAX_LEN
 // 53         - 128
@@ -389,13 +388,13 @@ static void br_resampling_node_to_vecs(br_resampling_nodes_2d_t node, bool is_en
     node.base.index_start + node.base.len_with_nans - (is_end ? 1 : 0),
     0
   };
-  int indexies_len = 6;
+  size_t indexies_len = 6;
   if (node.base.len_with_nans != node.base.len_without_nans) {
     indexies[indexies_len++] = node.base.last_nan_index;
   }
   qsort(indexies, indexies_len, sizeof(indexies[0]), &size_t_cmp);
-  for (int i = 0; i < indexies_len; ++i) pss[i] = BR_VEC2(xs[indexies[i]], ys[indexies[i]]);
-  *out_len = indexies_len;
+  for (size_t i = 0; i < indexies_len; ++i) pss[i] = BR_VEC2(xs[indexies[i]], ys[indexies[i]]);
+  *out_len = (int)indexies_len;
 }
 
 static void br_resampling_draw22(br_resampling_nodes_2d_allocator_t const* const nodes, size_t index, br_data_t const* const pg, br_extent_t plot_extent) {
@@ -408,8 +407,8 @@ static void br_resampling_draw22(br_resampling_nodes_2d_allocator_t const* const
     br_line_culler_end(&pg->resampling->culler);
     return;
   }
-  size_t len = br_data_len(*pg);
-  bool is_end = len == node.base.index_start + node.base.len_with_nans;
+  size_t data_len = br_data_len(*pg);
+  bool is_end = data_len == node.base.index_start + node.base.len_with_nans;
   uint32_t last_index = node.base.len_with_nans + (is_end ? 0 : 1);
   if (node.base.depth == 0) {
     // This is the leaf node
@@ -422,7 +421,7 @@ static void br_resampling_draw22(br_resampling_nodes_2d_allocator_t const* const
     br_vec2_t pss[12];
     int len = 0;
     br_resampling_node_to_vecs(node, is_end, xs, ys, pss, &len);
-    br_line_culler_push_line_strip(pss, len, &pg->resampling->culler, plot_size);
+    br_line_culler_push_line_strip(pss, (size_t)len, &pg->resampling->culler, plot_size);
   } else {
     br_resampling_draw22(nodes, node.base.child1, pg, plot_extent);
     br_resampling_draw22(nodes, node.base.child2, pg, plot_extent);
@@ -437,8 +436,8 @@ static void br_resampling_draw32(br_resampling_t const* const res, size_t index,
   br_resampling_nodes_2d_t node = res->dd.arr[index];
   br_mat_t mvp = res->args_3d.mvp;
   if (false == br_resampling_nodes_2d_is_inside_3d(&node, xs, ys, mvp)) return;
-  size_t len = br_data_len(*pg);
-  bool is_end = len == node.base.index_start + node.base.len_with_nans;
+  size_t data_len = br_data_len(*pg);
+  bool is_end = data_len == node.base.index_start + node.base.len_with_nans;
   if (node.base.depth == 0) { // This is the leaf node
     br_mesh_3d_gen_line_strip3(res->args_3d, &xs[node.base.index_start], &ys[node.base.index_start], node.base.len_with_nans + (is_end ? 0 : 1));
     return;
@@ -449,7 +448,7 @@ static void br_resampling_draw32(br_resampling_t const* const res, size_t index,
     br_vec2_t pss[12];
     int len = 0;
     br_resampling_node_to_vecs(node, is_end, xs, ys, pss, &len);
-    br_mesh_3d_gen_line_strip2(res->args_3d, pss, len);
+    br_mesh_3d_gen_line_strip2(res->args_3d, pss, (size_t)len);
   } else {
     br_resampling_draw32(res, node.base.child1, pg, cam);
     br_resampling_draw32(res, node.base.child2, pg, cam);
@@ -514,6 +513,10 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
   double start = brpl_time();
   if (res->common.len == 0) return;
   br_camera_t cam = br_da_get(*br_resampling.cameras, drawable.camera_i);
+
+  float thickness = br_animf(br_resampling.anims, drawable.thickness_ah);
+  res->culler.args.line_thickness = thickness;
+
   switch (cam.kind) {
     case br_camera_2d: {
       switch (pg->kind) {
@@ -521,7 +524,6 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
           br_cam2d_t cam2d = cam.cam2d;
           br_vec2d_t zoom  = br_anim2d(br_resampling.anims, cam2d.zoom_ah);
           br_vec2d_t offset= br_anim2d(br_resampling.anims, cam2d.offset_ah);
-          float thickness = br_animf(br_resampling.anims, drawable.thickness_ah);
 
           br_extentd_t extent = BR_EXTENTI_TOD(extentf);
 
@@ -529,7 +531,6 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
           res->culler.args.zoom        = br_data_zoom_to_local(*pg, zoom);
           br_vec2_t offsetf = br_data_v2_to_local(*pg, offset);
           res->culler.args.offset = BR_VEC2_TOD(offsetf);
-          res->culler.args.line_thickness = thickness;
           res->culler.args.prev[0] = BR_VEC2(0, 0);
           res->culler.args.prev[1] = BR_VEC2(0, 0);
 
@@ -558,7 +559,7 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
       br_resampling.shaders->line_3d->uvs.m_vp_uv = vp;
       br_resampling.shaders->line_3d->uvs.eye_uv = br_vec3_sub(eye, target);
       br_resampling.shaders->line_3d->uvs.color_uv = BR_COLOR_TO4(pg->color).xyz;
-      res->args_3d.line_thickness = pd_thickness;
+      res->args_3d.line_thickness = thickness;
       res->args_3d.mvp = br_mat_mul(model, vp);
       res->args_3d.model = model;
       res->args_3d.target = target;

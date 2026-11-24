@@ -41,7 +41,7 @@ static void brgui_draw_about(br_plotter_t* br);
 static void brgui_draw_add_expression(br_plotter_t* br);
 static void brgui_draw_show_data(brgui_show_data_t* d, br_datas_t datas);
 static void brgui_draw_help(br_plotter_t* br);
-static void brgui_draw_grid_numbers(br_plot_t* plot);
+static void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable);
 static void brgui_draw_csv_manager(brsp_t* sp, brgui_csv_reader_t* reader, br_csv_parser_t* parser, br_datas_t* datas);
 
 #if defined(BR_HAS_MEMORY)
@@ -76,18 +76,7 @@ void br_plotter_draw(br_plotter_t* br) {
           el->background = br->uiw.theme.colors.grid_nums_bg;
           el->font_size  = br->uiw.theme.font_size;
           el->viewport.size = texture_extent.size;
-          if (PLOT.kind == br_plot_kind_2d) {
-            br_mesh_grid_draw(&PLOT, &br->uiw.theme);
-            br_shaders_draw_all(br->uiw.shaders); // TODO: This should be called whenever a other shader are being drawn.
-            br_datas_draw(br->groups, &PLOT, texture_extent);
-            brgui_draw_grid_numbers(&PLOT);
-          } else if (PLOT.kind == br_plot_kind_3d) {
-            br_datas_draw(br->groups, &PLOT, texture_extent);
-            br_shaders_draw_all(br->uiw.shaders);
-            br_mesh_grid_draw(&PLOT, &br->uiw.theme);
-            br_shaders_draw_all(br->uiw.shaders);
-            brgui_draw_grid_numbers(&PLOT);
-          }
+          br_plotter_plot_draw(br, i);
         brtr_state_pop();
         br_shaders_draw_all(br->uiw.shaders);
       }
@@ -110,6 +99,8 @@ void br_plotter_draw(br_plotter_t* br) {
           brgui_draw_legend(&PLOT, br->groups, &br->uiw.theme, br);
           brtr_stack_el_t* el = brtr_state_push();
             el->z = BR_Z_MAX - 10;
+            BR_LOGW("FIX this");
+            /*
             if (PLOT.kind == br_plot_kind_2d) {
               br_vec2d_t v = br_plot2d_to_plot(&PLOT, br->uiw.mouse.pos, ex);
               for (int j = 0; j < PLOT.data_info.len; ++j) {
@@ -144,6 +135,7 @@ void br_plotter_draw(br_plotter_t* br) {
                 }
               }
             }
+            */
           brtr_state_pop();
         brui_resizable_pop();
 #undef PLOT
@@ -197,6 +189,8 @@ static void brgui_draw_legend(br_plot_t* plot, br_datas_t datas, br_theme_t* the
   if (brui_resizable_is_hidden(plot->legend_resizable_handle)) return;
   float text_size = brui_text_size();
   brui_resizable_push(plot->legend_resizable_handle);
+    BR_LOGW("Fix this. Legend");
+    /* 
     bool is_active = brui_active();
     int active_group = -1;
     bool pressed = br->uiw.mouse.click;
@@ -255,6 +249,7 @@ static void brgui_draw_legend(br_plot_t* plot, br_datas_t datas, br_theme_t* the
       plot->selected_data_old = active_group;
       plot->selected_data = active_group;
     }
+    */
   brui_resizable_pop();
 }
 
@@ -862,19 +857,12 @@ static bool brgui_draw_plot_menu(brsp_t* sp, br_plot_t* plot, br_anims_t* anims,
         brui_text_ancor_set(br_dir_mid_up);
         brui_text_justify_set(br_dir_mid_up);
         brui_maxy_set(brui_min_y() + icon_size);
-        brui_textf("%s Plot", plot->kind == br_plot_kind_2d ? "2D" : "3D");
+        brui_textf("Plot");
       brui_vsplit_pop();
       brui_text(BR_STRL("_______________________________________________________"));
       if (brui_button(BR_STRL("Remove Plot"))) {
         ret = true;
       }
-
-      brui_sliderf2(BR_STRL("Line Thickness"), &plot->line_thickness);
-      brui_vsplit(2);
-        brui_sliderf2(BR_STRL("Grid Thick"), &plot->grid_line_thickness);
-      brui_vsplit_pop();
-        brui_sliderf2(BR_STRL("Major Grid Thick"), &plot->grid_major_line_thickness);
-      brui_vsplit_pop();
 
       brui_text_size_set(og_text_size*1.2f);
       brui_checkbox(BR_STRL("Follow"), &plot->follow);
@@ -882,33 +870,7 @@ static bool brgui_draw_plot_menu(brsp_t* sp, br_plot_t* plot, br_anims_t* anims,
       if (brui_checkbox(BR_STRL("Show Legend"), &show_legend)) {
         brui_resizable_show(plot->legend_resizable_handle, show_legend);
       };
-      for (int k = 0; k < datas.len; ++k) {
-        bool is_shown = false;
-        br_data_t* data = &br_da_get(datas, k);
-        for (int j = 0; j < plot->data_info.len; ++j) {
-          if (br_da_get(plot->data_info, j).group_id == data->group_id) {
-            is_shown = true;
-            break;
-          }
-        }
-        br_strv_t name = brsp_get(*sp, data->name);
-        sprintf(c, "%.*s ( #%d )", name.len, name.str, data->group_id);
-        if (brui_checkbox(br_strv_from_c_str(c), &is_shown)) {
-          if (false == is_shown) br_plot_remove_group(plot, data->group_id);
-          else                   br_da_push_t(int, plot->data_info, br_plot_data(data->group_id));
-        }
-      }
       br_scrach_free();
-      if (plot->kind == br_plot_kind_2d) {
-      } else if (plot->kind == br_plot_kind_3d) {
-        brui_sliderf2(BR_STRL("Fov"), &plot->ddd.fov_y);
-        brui_sliderf2(BR_STRL("Far"), &plot->ddd.far_plane);
-        brui_sliderf2(BR_STRL("Near"), &plot->ddd.near_plane);
-        br_vec3_t eye_c = br_anim3(anims,  plot->ddd.eye_ah);
-        br_vec3_t eye_t = br_anim3_get_target(anims,  plot->ddd.eye_ah);
-        brui_textf("eye_c: %f %f %f", BR_VEC3_(eye_c));
-        brui_textf("eye_t: %f %f %f", BR_VEC3_(eye_t));
-      }
     brui_resizable_pop();
   }
   return ret;
@@ -933,11 +895,11 @@ static void draw_left_panel(br_plotter_t* br) {
     if (brui_collapsable(BR_STRL("Plots"), &br->ui.expand_plots)) {
       brui_vsplit(2);
         if (brui_button(BR_STRL("Add 2D"))) {
-          br_plotter_add_plot_2d(br);
+          br_plotter_add_plot(br, br_camera_2d);
         }
       brui_vsplit_pop();
         if (brui_button(BR_STRL("Add 3D"))) {
-          br_plotter_add_plot_3d(br);
+          br_plotter_add_plot(br, br_camera_3d);
         }
       brui_vsplit_pop();
       if (brui_button(BR_STRL("Add Expression"))) {
@@ -947,7 +909,7 @@ static void draw_left_panel(br_plotter_t* br) {
       for (int i = 0; i < br->plots.len; ++i) {
         char* scrach = br_scrach_get(4096);
           br_plot_t* plot = &br_da_get(br->plots, i);
-          int n = sprintf(scrach, "%s Plot %d", plot->kind == br_plot_kind_2d ? "2D" : "3D", i);
+          int n = sprintf(scrach, "Plot %d", i);
           bool is_visible = !brui_resizable_is_hidden(plot->resizable_handle);
           if (brui_checkbox(BR_STRV(scrach, (uint32_t)n), &is_visible)) brui_resizable_show(plot->resizable_handle, is_visible);
         br_scrach_free();
@@ -1218,8 +1180,10 @@ static void brgui_draw_about(br_plotter_t* br) {
 }
 
 void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable) {
+  BR_LOGW("TODO Drwable refactor");
   // TODO 2D/3D
   //assert(plot->kind == br_plot_kind_2d);
+  /*
   if(plot->kind != br_plot_kind_2d) return;
 
   BR_PROFILE_START("draw_grid_numbers");
@@ -1285,6 +1249,7 @@ void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_
   }
   end: BR_PROFILE_END("draw_grid_numbers");
   br_scrach_free();
+  */
 }
 
 
