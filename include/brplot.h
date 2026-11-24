@@ -123,14 +123,6 @@ typedef enum {
 } br_plotter_ui_kind_t;
 #define BR_PLOTTER_UI_KIND_T
 
-#if !defined(BR_PLOT_KIND_T)
-typedef enum {
-  br_plot_kind_2d,
-  br_plot_kind_3d
-} br_plot_kind_t;
-#define BR_PLOT_KIND_T
-#endif
-
 #if !defined(BR_DATA_KIND_T)
 typedef enum {
   br_data_kind_2d,
@@ -147,7 +139,6 @@ struct br_plotter_ctor_int_t {
 };
 
 struct br_plot_ctor_int_t {
-  br_plot_kind_t kind;
   float width; // From 0 to 1
   float height; // From 0 to 1
   int rearange_others;

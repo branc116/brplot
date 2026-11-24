@@ -346,16 +346,6 @@ void br_datas_add_test_points(br_datas_t* pg) {
   }
 }
 
-void br_datas_draw(br_datas_t pg, br_plot_t* plot, br_extent_t extent) {
-  for (int j = 0; j < plot->data_info.len; ++j) {
-    br_plot_data_t di = plot->data_info.arr[j];
-    br_data_t const* g = br_data_get1(pg, di.group_id);
-    BR_ASSERTF(g, " groupid=%d\n", di.group_id);
-    br_resampling_draw(g->resampling, g, plot, br_animf(br_data.anims, di.thickness_multiplyer_ah), extent);
-  }
-  br_resampling_change_something(pg);
-}
-
 static br_data_t br_data_init(int group_id, br_data_kind_t kind) {
   BR_ASSERT(kind == br_data_kind_2d || kind == br_data_kind_3d);
 

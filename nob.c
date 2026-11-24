@@ -118,6 +118,7 @@ typedef struct {
 
 const char* sources[] = {
  "external/shl_impls.c",
+ "src/camera.c",
  "src/main.c",
  "src/anim.c",
  "src/ui.c",
@@ -560,13 +561,13 @@ static bool compile_standard_flags(Nob_Cmd* cmd, bool is_msvc) {
   }
   if (disable_logs) nob_cmd_append(cmd, "-DBR_DISABLE_LOG");
   if (is_pedantic) {
-#if defined(__clang__)
-    nob_cmd_append(cmd, "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow");
-    nob_cmd_append(cmd, "-Wno-gnu-binary-literal");
-#elif defined(_MSC_VER)
+#if defined(_MSC_VER)
     LOGF("Pedantic flags for msvc are not known");
-#else
+#endif
     nob_cmd_append(cmd, "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow");
+    nob_cmd_append(cmd, "-Wno-language-extension-token");
+#if defined(__clang__)
+    nob_cmd_append(cmd, "-Wno-gnu-binary-literal");
 #endif
   }
   if (is_fatal_error) {

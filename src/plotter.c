@@ -12,11 +12,16 @@
 #include "src/br_gl.h"
 #include "include/br_free_list_header.h"
 #include "src/br_memory.h"
+#include "src/br_camera.h"
 
 #if BR_HAS_HOTRELOAD
 #  include "src/desktop/hotreload.c"
 #  include <pthread.h>
 #endif
+
+BR_THREAD_LOCAL static struct {
+  br_plotter_t* br;
+} br_plotter;
 
 br_plotter_t* br_plotter_malloc(void) {
   br_plotter_t* br = BR_MALLOC(sizeof(br_plotter_t));
@@ -50,24 +55,8 @@ br_plotter_t* br_plotter_malloc(void) {
   return br;
 }
 
-static br_plot_t br_plot_2d(br_anims_t* anims, float grid_line_thickness) {
-  br_plot_t plot = {
-    .kind = br_plot_kind_2d,
-    .grid_line_thickness =  grid_line_thickness,
-    .grid_major_line_thickness = 2.f,
-    .line_thickness = 0.05f
-  };
-#if defined(__EMSCRIPTEN__)
-  float def_zoom = 10.f;
-#else
-  float def_zoom = 1.f;
-#endif
-  plot.dd.zoom_ah = br_anim2d_new(anims, BR_VEC2D(def_zoom, def_zoom), BR_VEC2D(def_zoom, def_zoom));
-  plot.dd.offset_ah = br_anim2d_new(anims, BR_VEC2D(0.f, 0.f), BR_VEC2D(0.f, 0.f));
-  return plot;
-}
-
 void br_plotter_init(br_plotter_t* br) {
+  br_plotter.br = br;
   br_serieses_construct(&br->serieses);
   br_resampling_construct(&br->uiw.shaders, &br->ui.min_sampling, &br->ui.cull_min, &br->uiw.anims, &br->serieses);
   br_data_construct(&br->uiw.sp, &br->uiw.anims, &br->serieses);
@@ -125,6 +114,13 @@ void br_plotter_one_iter(br_plotter_t* br) {
   br_plotter_update(br);
 }
 
+br_camera_t br_plot_active_camera(br_plotter_t* br, int plot_i) {
+  br_plot_t plot = br_da_get(br->plots, plot_i);
+  br_drawable_t drawable = br_da_get(br->drawables, plot.first_drawable_i);
+  br_camera_t cam = br_da_get(br->cameras, drawable.camera_i);
+  return cam;
+}
+
 void br_plotter_update(br_plotter_t* br) {
   brpl_event_t ev = brui_event_next(&br->uiw);
   br_anims_t* anims = &br->uiw.anims;
@@ -135,8 +131,7 @@ void br_plotter_update(br_plotter_t* br) {
           br->action.active = br_plotter_entity_none;
         } else {
           if (br->action.active == br_plotter_entity_none ||
-              br->action.active == br_plotter_entity_plot_2d ||
-              br->action.active == br_plotter_entity_plot_3d) {
+              br->action.active == br_plotter_entity_plot) {
             switch (ev.key) {
               case BR_KEY_2: {
                 br_plotter_switch_2d(br);
@@ -145,8 +140,7 @@ void br_plotter_update(br_plotter_t* br) {
                 br_plotter_switch_3d(br);
               } break;
               case BR_KEY_C: {
-                if (br->hovered.active == br_plotter_entity_plot_2d ||
-                    br->hovered.active == br_plotter_entity_plot_3d) {
+                if (br->hovered.active == br_plotter_entity_plot) {
                   if (br->uiw.key.shift_down) br_plotter_datas_deinit_in_plot(br, br->hovered.plot_id);
                   else                        br_plotter_datas_empty_in_plot(br, br->hovered.plot_id);
                 } else {
@@ -156,8 +150,7 @@ void br_plotter_update(br_plotter_t* br) {
               } break;
               case BR_KEY_F: {
                 switch (br->hovered.active) {
-                  case br_plotter_entity_plot_2d: { BR_FALLTHROUGH; }
-                  case br_plotter_entity_plot_3d: {
+                  case br_plotter_entity_plot: {
                     br_plot_t* plot = &br_da_get(br->plots, br->action.plot_id);
                     br_extent_t ex = brgl_framebuffer_last_draw_extent(plot->texture_id);
                     if (br->uiw.key.ctrl_down) br_plot_focus_visible(plot, br->groups, ex);
@@ -169,21 +162,21 @@ void br_plotter_update(br_plotter_t* br) {
               case BR_KEY_H: {
                 br->ui.help.show = !br->ui.help.show;
               } break;
-              case BR_KEY_D: {
-                if (br->hovered.active != br_plotter_entity_plot_3d) br->ui.debug = !br->ui.debug;
+              case BR_KEY_G: {
+                br->ui.debug = !br->ui.debug;
               } break;
               case BR_KEY_R: {
-                if (br->hovered.active == br_plotter_entity_plot_2d) {
+                if (br->hovered.active == br_plotter_entity_plot) {
                   br_plot_t* plot = &br_da_get(br->plots, br->hovered.plot_id);
-                  if (!br->uiw.key.ctrl_down) br_anim2d_set(anims, plot->dd.zoom_ah, BR_VEC2D(1.f, 1.f));
-                  if (!br->uiw.key.ctrl_down) br_anim2d_set(anims, plot->dd.offset_ah, BR_VEC2D(0.f, 0.f));
+                  br_camera_t camera = br_plot_active_camera(br, br->hovered.plot_id);
                   plot->follow = false;
-                } else if (br->hovered.active == br_plotter_entity_plot_3d) {
-                  br_plot_t* plot = &br_da_get(br->plots, br->hovered.plot_id);
-                  br_plot_3d_t* pi3 = &plot->ddd;
-                  br_anim3_set(anims, pi3->eye_ah, BR_VEC3(0, 0, 100));
-                  br_anim3_set(anims, pi3->target_ah, BR_VEC3(0, 0, 0));
-                  pi3->up = BR_VEC3(0, 1, 0);
+                  if (camera.kind == br_camera_2d) {
+                    if (!br->uiw.key.ctrl_down) br_anim2d_set(anims, camera.cam2d.zoom_ah, BR_VEC2D(1.f, 1.f));
+                    if (!br->uiw.key.ctrl_down) br_anim2d_set(anims, camera.cam2d.offset_ah, BR_VEC2D(0.f, 0.f));
+                  } else if (camera.kind == br_camera_3d) {
+                    br_anim3_set(anims, camera.cam3d.eye_ah, BR_VEC3(0, 0, 100));
+                    br_anim3_set(anims, camera.cam3d.target_ah, BR_VEC3(0, 0, 0));
+                  }
                 }
               } break;
               case BR_KEY_T: {
@@ -229,49 +222,62 @@ void br_plotter_update(br_plotter_t* br) {
         if (false == br->uiw.pl.active) break;
         if (false == br->uiw.mouse.dragging_right) break;
 
-        if (br->action.active == br_plotter_entity_plot_2d) {
+        if (br->action.active == br_plotter_entity_plot) {
           br_plot_t* plot = &br_da_get(br->plots, br->action.plot_id);
           br_extent_t ex = brgl_framebuffer_last_draw_extent(plot->texture_id);
-          br_plot2d_move_screen_space(plot, br->uiw.mouse.delta, ex.size);
+          br_camera_t cam = br_plot_active_camera(br, br->action.plot_id);
+
           plot->follow = false;
-        } else if (br->action.active == br_plotter_entity_plot_3d) {
-          br_plot_t* plot = &br_da_get(br->plots, br->action.plot_id);
-          plot->follow = false;
-          float speed = (float)br->uiw.time.frame / 2.f;
-          br_vec3_t eye = br_anim3_get_target(anims, plot->ddd.eye_ah);
-          br_vec3_t target = br_anim3_get_target(anims, plot->ddd.target_ah);
-          br_vec3_t zeroed = br_vec3_sub(eye, target);
-          br_vec3_t zero_dir = br_vec3_normalize(zeroed);
-          br_vec3_t right = br_vec3_normalize(br_vec3_cross(plot->ddd.up, zero_dir));
-          br_vec2_t m = br->uiw.mouse.delta;
-          br_vec2_t md = br_vec2_scale(BR_VEC2(m.x, m.y), -speed);
-          br_vec3_t rotated_up = br_vec3_rot(zeroed, plot->ddd.up, md.x*0.5f);
-          br_vec3_t rotated_right = br_vec3_rot(rotated_up, right, md.y*0.5f);
-          float horizontal_factor = fabsf(br_vec3_dot(br_vec3_normalize(rotated_right), plot->ddd.up));
-          if (horizontal_factor > 0.94f) br_anim3_set(anims, plot->ddd.eye_ah, br_vec3_add(rotated_up,    target));
-          else                           br_anim3_set(anims, plot->ddd.eye_ah, br_vec3_add(rotated_right, target));
+          switch (cam.kind) {
+            case br_camera_2d: {
+              br_cam2d_move(cam.cam2d, br->uiw.mouse.delta, ex.size);
+            } break;
+            case br_camera_3d: {
+              float speed = (float)br->uiw.time.frame / 2.f;
+              br_vec3_t eye = br_anim3_get_target(anims, cam.cam3d.eye_ah);
+              br_vec3_t target = br_anim3_get_target(anims, cam.cam3d.target_ah);
+              br_vec3_t zeroed = br_vec3_sub(eye, target);
+              br_vec3_t zero_dir = br_vec3_normalize(zeroed);
+              br_vec3_t right = br_vec3_normalize(br_vec3_cross(cam.cam3d.up, zero_dir));
+              br_vec2_t m = br->uiw.mouse.delta;
+              br_vec2_t md = br_vec2_scale(BR_VEC2(m.x, m.y), -speed);
+              br_vec3_t rotated_up = br_vec3_rot(zeroed, cam.cam3d.up, md.x*0.5f);
+              br_vec3_t rotated_right = br_vec3_rot(rotated_up, right, md.y*0.5f);
+              float horizontal_factor = fabsf(br_vec3_dot(br_vec3_normalize(rotated_right), cam.cam3d.up));
+              if (horizontal_factor > 0.94f) br_anim3_set(anims, cam.cam3d.eye_ah, br_vec3_add(rotated_up,    target));
+              else                           br_anim3_set(anims, cam.cam3d.eye_ah, br_vec3_add(rotated_right, target));
+            } break;
+            default: BR_TODO("Camera: %d", cam.kind); break;
+          }
         }
       } break;
       case brpl_event_mouse_scroll: {
         if (br->action.active != br_plotter_entity_none) break;
-        if (br->hovered.active == br_plotter_entity_plot_2d) {
-          br_plot_t* plot = &br->plots.arr[br->hovered.plot_id];
-          br_extent_t ex = brui_resizable_cur_extent(plot->resizable_handle);
-          br_vec2_t zoom = BR_VEC2(-ev.vec.y*2, -ev.vec.y*2);
-          if (br->uiw.key.down[BR_KEY_X]) zoom.y = 0.f;
-          if (br->uiw.key.down[BR_KEY_Y]) zoom.x = 0.f;
-          br_plot2d_zoom(plot, zoom, ex, br->uiw.mouse.pos);
+        if (br->hovered.active == br_plotter_entity_plot) {
+          br_plot_t* plot = &br_da_get(br->plots, br->action.plot_id);
+          br_extent_t ex = brgl_framebuffer_last_draw_extent(plot->texture_id);
+          br_camera_t cam = br_plot_active_camera(br, br->action.plot_id);
+
           plot->follow = false;
-        } else if (br->hovered.active == br_plotter_entity_plot_3d) {
-          br_plot_t* plot = &br->plots.arr[br->hovered.plot_id];
-          float mw_scale = (1.0f + (float)br->uiw.time.frame*ev.vec.y*3.0f);
-          br_vec3_t eye = br_anim3(anims, plot->ddd.eye_ah);
-          br_vec3_t target = br_anim3(anims, plot->ddd.target_ah);
-          br_vec3_t zeroed = br_vec3_sub(eye, target);
-          br_vec3_t zero_dir = br_vec3_normalize(zeroed);
-          float len = br_vec3_len(zeroed);
-          len /= mw_scale;
-          br_anim3_set(anims, plot->ddd.eye_ah, br_vec3_add(target, br_vec3_scale(zero_dir, len)));
+          switch (cam.kind) {
+            case br_camera_2d: {
+              br_vec2_t zoom = BR_VEC2(-ev.vec.y*2, -ev.vec.y*2);
+              if (br->uiw.key.down[BR_KEY_X]) zoom.y = 0.f;
+              if (br->uiw.key.down[BR_KEY_Y]) zoom.x = 0.f;
+              br_cam2d_zoom(cam.cam2d, zoom, br->uiw.mouse.pos, ex);
+            } break;
+            case br_camera_3d: {
+              float mw_scale = (1.0f + (float)br->uiw.time.frame*ev.vec.y*3.0f);
+              br_vec3_t eye = br_anim3(anims, cam.cam3d.eye_ah);
+              br_vec3_t target = br_anim3(anims, cam.cam3d.target_ah);
+              br_vec3_t zeroed = br_vec3_sub(eye, target);
+              br_vec3_t zero_dir = br_vec3_normalize(zeroed);
+              float len = br_vec3_len(zeroed);
+              len /= mw_scale;
+              br_anim3_set(anims, cam.cam3d.eye_ah, br_vec3_add(target, br_vec3_scale(zero_dir, len)));
+            } break;
+            default: BR_TODO("Camera: %d", cam.kind); break;
+          }
         }
       } break;
       case brpl_event_frame_next: {
@@ -279,11 +285,7 @@ void br_plotter_update(br_plotter_t* br) {
         for (int j = 0; j < br->plots.len; ++j) {
           br_plot_t plot = br_da_get(br->plots, j);
           if (plot.resizable_handle == brui_resizable_active()) {
-            switch (plot.kind) {
-              case br_plot_kind_2d: br->hovered.active = br_plotter_entity_plot_2d; break;
-              case br_plot_kind_3d: br->hovered.active = br_plotter_entity_plot_3d; break;
-              default: BR_TODO("Unknown plot kind %d", plot.kind); break;
-            }
+            br->hovered.active = br_plotter_entity_plot;
             found_plot = j;
           }
         }
@@ -291,40 +293,49 @@ void br_plotter_update(br_plotter_t* br) {
         if (br->action.active == br_plotter_entity_none) {
           if (found_plot > -1) {
             br->hovered.plot_id = found_plot;
-            br_plot_t* plot = &br->plots.arr[br->hovered.plot_id];
-            if (br->hovered.active == br_plotter_entity_plot_2d) {
-              br_vec2_t zoom = { 0 };
-              if (br->uiw.key.down[BR_KEY_X]) {
-                if (br->uiw.key.ctrl_down) zoom.x += -1.f;
-                if (br->uiw.key.shift_down) zoom.x += 1.f;
+            if (br->hovered.active == br_plotter_entity_plot) {
+              br_plot_t plot = br_da_get(br->plots, found_plot);
+              br_drawable_t first_drawable = br_da_get(br->drawables, plot.first_drawable_i);
+              br_camera_t camera = br_da_get(br->cameras, first_drawable.camera_i);
+              switch (camera.kind) {
+                case br_camera_2d: {
+                  br_vec2_t zoom = { 0 };
+                  if (br->uiw.key.down[BR_KEY_X]) {
+                    if (br->uiw.key.ctrl_down) zoom.x += -1.f;
+                    if (br->uiw.key.shift_down) zoom.x += 1.f;
+                  }
+                  if (br->uiw.key.down[BR_KEY_Y]) {
+                    if (br->uiw.key.ctrl_down) zoom.y += -1.f;
+                    if (br->uiw.key.shift_down) zoom.y += 1.f;
+                  }
+                  zoom.x *= 60.f*(float)br->uiw.time.frame;
+                  zoom.y *= 60.f*(float)br->uiw.time.frame;
+                  br_extent_t ex = brgl_framebuffer_last_draw_extent(plot.texture_id);
+                  br_cam2d_zoom(camera.cam2d, zoom, br->uiw.mouse.pos, ex);
+                } break;
+                case br_camera_3d: {
+                  br_cam3d_t cam3d = camera.cam3d;
+                  br_vec3_t eye = br_anim3_get_target(anims, cam3d.eye_ah);
+                  br_vec3_t target = br_anim3_get_target(anims, cam3d.target_ah);
+                  br_vec3_t zeroed = br_vec3_sub(eye, target);
+                  br_vec3_t zero_dir = br_vec3_normalize(zeroed);
+                  br_vec3_t right = br_vec3_normalize(br_vec3_cross(cam3d.up, zero_dir));
+                  br_vec3_t delta = { 0 };
+                  float speed = 10.f;
+                  float dt = (float)br->uiw.time.frame;
+                  if (br->uiw.key.ctrl_down) speed *= 0.1f;
+                  if (br->uiw.key.shift_down) speed *= 10.f;
+                  if (br->uiw.key.down[BR_KEY_W]) delta = br_vec3_scale(zero_dir, -dt*speed);
+                  if (br->uiw.key.down[BR_KEY_S]) delta = br_vec3_add(delta, br_vec3_scale(zero_dir, dt*speed));
+                  if (br->uiw.key.down[BR_KEY_A]) delta = br_vec3_add(delta, br_vec3_scale(right, -dt*speed));
+                  if (br->uiw.key.down[BR_KEY_D]) delta = br_vec3_add(delta, br_vec3_scale(right, dt*speed));
+                  if (br->uiw.key.down[BR_KEY_Q]) delta = br_vec3_add(delta, br_vec3_scale(cam3d.up, -dt*speed));
+                  if (br->uiw.key.down[BR_KEY_E]) delta = br_vec3_add(delta, br_vec3_scale(cam3d.up, dt*speed));
+                  br_anim3_set(anims, cam3d.target_ah, br_vec3_add(target, delta));
+                  br_anim3_set(anims, cam3d.eye_ah, br_vec3_add(eye, delta));
+                } break;
+                default: BR_TODO("Camera %d", camera.kind); break;
               }
-              if (br->uiw.key.down[BR_KEY_Y]) {
-                if (br->uiw.key.ctrl_down) zoom.y += -1.f;
-                if (br->uiw.key.shift_down) zoom.y += 1.f;
-              }
-              zoom.x *= 60.f*(float)br->uiw.time.frame;
-              zoom.y *= 60.f*(float)br->uiw.time.frame;
-              br_extent_t ex = brgl_framebuffer_last_draw_extent(plot->texture_id);
-              br_plot2d_zoom(plot, zoom, ex, br->uiw.mouse.pos);
-            } else if (br->hovered.active == br_plotter_entity_plot_3d) {
-              br_vec3_t eye = br_anim3_get_target(anims, plot->ddd.eye_ah);
-              br_vec3_t target = br_anim3_get_target(anims, plot->ddd.target_ah);
-              br_vec3_t zeroed = br_vec3_sub(eye, target);
-              br_vec3_t zero_dir = br_vec3_normalize(zeroed);
-              br_vec3_t right = br_vec3_normalize(br_vec3_cross(plot->ddd.up, zero_dir));
-              br_vec3_t delta = { 0 };
-              float speed = 10.f;
-              float dt = (float)br->uiw.time.frame;
-              if (br->uiw.key.ctrl_down) speed *= 0.1f;
-              if (br->uiw.key.shift_down) speed *= 10.f;
-              if (br->uiw.key.down[BR_KEY_W]) delta = br_vec3_scale(zero_dir, -dt*speed);
-              if (br->uiw.key.down[BR_KEY_S]) delta = br_vec3_add(delta, br_vec3_scale(zero_dir, dt*speed));
-              if (br->uiw.key.down[BR_KEY_A]) delta = br_vec3_add(delta, br_vec3_scale(right, -dt*speed));
-              if (br->uiw.key.down[BR_KEY_D]) delta = br_vec3_add(delta, br_vec3_scale(right, dt*speed));
-              if (br->uiw.key.down[BR_KEY_Q]) delta = br_vec3_add(delta, br_vec3_scale(plot->ddd.up, -dt*speed));
-              if (br->uiw.key.down[BR_KEY_E]) delta = br_vec3_add(delta, br_vec3_scale(plot->ddd.up, dt*speed));
-              br_anim3_set(anims, plot->ddd.target_ah, br_vec3_add(target, delta));
-              br_anim3_set(anims, plot->ddd.eye_ah, br_vec3_add(eye, delta));
             }
           } else {
             br->hovered.active = br_plotter_entity_ui;
@@ -356,47 +367,55 @@ void br_plotter_update(br_plotter_t* br) {
           tpp = &br->uiw.touch_points.arr[i];
         }
         if (tpp == NULL) break;
-        if (br->hovered.active == br_plotter_entity_plot_2d) {
+        if (br->hovered.active == br_plotter_entity_plot) {
           br_plot_t* plot = &br_da_get(br->plots, br->hovered.plot_id);
           br_extent_t ex = brgl_framebuffer_last_draw_extent(plot->texture_id);
-          if (br->uiw.touch_points.free_len == 1) {
-            br_vec2_t delta = br_vec2_sub(ev.touch.pos, tpp->pos);
-            br_plot2d_move_screen_space(plot, delta, ex.size);
-            tpp->pos = ev.touch.pos;
-            plot->follow = false;
-          } else if (br->uiw.touch_points.free_len == 2) {
-            brpl_touch_point_t* other = NULL;
-            brfl_foreach(i, br->uiw.touch_points) {
-              brpl_touch_point_t tp = br->uiw.touch_points.arr[i];
-              if (tp.id == ev.touch.id) continue;
-              other = &br->uiw.touch_points.arr[i];
-            }
-            if (NULL == other) break;
-            br_vec2d_t middle_old = { 0 };
-            // Handle Zoom
-            {
-              br_vec2d_t pa = br_plot2d_to_plot(plot, tpp->pos, ex);
-              br_vec2d_t pb = br_plot2d_to_plot(plot, other->pos, ex);
-              br_vec2d_t pc = br_plot2d_to_plot(plot, ev.touch.pos, ex);
-              middle_old = br_vec2d_add(br_vec2d_scale(pa, 0.5f), br_vec2d_scale(pb, 0.5f));
-              float old_len = br_vec2_dist(BR_VEC2D_TOF(pb), BR_VEC2D_TOF(pa));
-              float new_len = br_vec2_dist(BR_VEC2D_TOF(pb), BR_VEC2D_TOF(pc));
-              float zoom = old_len/new_len;
-              br_vec2d_t z = br_anim2d_get_target(anims, plot->dd.zoom_ah);
-              br_anim2d_set(anims, plot->dd.zoom_ah, br_vec2d_scale(z, zoom));
-              plot->follow = false;
-            }
-            // Handle offset
-            {
-              br_vec2d_t pb = br_plot2d_to_plot(plot, other->pos, ex);
-              br_vec2d_t pc = br_plot2d_to_plot(plot, ev.touch.pos, ex);
-              br_vec2d_t middle_new = br_vec2d_add(br_vec2d_scale(pb, 0.5f), br_vec2d_scale(pc, 0.5f));
-              br_vec2d_t delta = br_vec2d_sub(middle_new, middle_old);
-              br_vec2d_t new_offset = br_vec2d_sub(br_anim2d_get_target(anims, plot->dd.offset_ah), delta);
-              br_anim2d_set(anims, plot->dd.offset_ah, new_offset);
-              plot->follow = false;
-            }
-            tpp->pos = ev.touch.pos;
+          br_camera_t camera = br_plot_active_camera(br, br->hovered.plot_id);
+
+          plot->follow = false;
+          switch (camera.kind) {
+            case br_camera_2d: {
+              if (br->uiw.touch_points.free_len == 1) {
+                br_vec2_t delta = br_vec2_sub(ev.touch.pos, tpp->pos);
+                br_cam2d_move(camera.cam2d, delta, ex.size);
+                tpp->pos = ev.touch.pos;
+              } else if (br->uiw.touch_points.free_len == 2) {
+                brpl_touch_point_t* other = NULL;
+                brfl_foreach(i, br->uiw.touch_points) {
+                  brpl_touch_point_t tp = br->uiw.touch_points.arr[i];
+                  if (tp.id == ev.touch.id) continue;
+                  other = &br->uiw.touch_points.arr[i];
+                }
+                if (NULL == other) break;
+                br_vec2d_t middle_old = { 0 };
+                // Handle Zoom
+                {
+                  br_vec2d_t pa = br_cam2d_unapply(camera.cam2d, tpp->pos, ex);
+                  br_vec2d_t pb = br_cam2d_unapply(camera.cam2d, other->pos, ex);
+                  br_vec2d_t pc = br_cam2d_unapply(camera.cam2d, ev.touch.pos, ex);
+                  middle_old = br_vec2d_add(br_vec2d_scale(pa, 0.5f), br_vec2d_scale(pb, 0.5f));
+                  float old_len = br_vec2_dist(BR_VEC2D_TOF(pb), BR_VEC2D_TOF(pa));
+                  float new_len = br_vec2_dist(BR_VEC2D_TOF(pb), BR_VEC2D_TOF(pc));
+                  float zoom = old_len/new_len;
+                  br_vec2d_t z = br_anim2d_get_target(anims, camera.cam2d.zoom_ah);
+                  br_anim2d_set(anims, camera.cam2d.zoom_ah, br_vec2d_scale(z, zoom));
+                }
+                // Handle offset
+                {
+                  br_vec2d_t pb = br_cam2d_unapply(camera.cam2d, other->pos, ex);
+                  br_vec2d_t pc = br_cam2d_unapply(camera.cam2d, ev.touch.pos, ex);
+                  br_vec2d_t middle_new = br_vec2d_add(br_vec2d_scale(pb, 0.5f), br_vec2d_scale(pc, 0.5f));
+                  br_vec2d_t delta = br_vec2d_sub(middle_new, middle_old);
+                  br_vec2d_t new_offset = br_vec2d_sub(br_anim2d_get_target(anims, camera.cam2d.offset_ah), delta);
+                  br_anim2d_set(anims, camera.cam2d.offset_ah, new_offset);
+                }
+                tpp->pos = ev.touch.pos;
+              }
+            } break;
+            case br_camera_3d: {
+              BR_LOGW("3d touch not implmented :/");
+            } break;
+            default: BR_TODO("Camera: %d", camera.kind); break;
           }
         }
       } break;
@@ -441,6 +460,8 @@ br_datas_t* br_plotter_get_br_datas(br_plotter_t* br) {
 }
 
 void br_plotter_switch_2d(br_plotter_t* br) {
+  BR_TODO("Idk.. fix this");
+  /*
   for (int i = 0; i < br->plots.len; ++i) {
     if (br->plots.arr[i].kind != br_plot_kind_2d) continue;
     brui_resizable_show(br->plots.arr[i].resizable_handle, true);
@@ -448,9 +469,12 @@ void br_plotter_switch_2d(br_plotter_t* br) {
     return;
   }
   br_plotter_add_plot_2d(br);
+  */
 }
 
 void br_plotter_switch_3d(br_plotter_t* br) {
+  BR_TODO("Idk.. fix this");
+  /*
   for (int i = 0; i < br->plots.len; ++i) {
     if (br->plots.arr[i].kind != br_plot_kind_3d) continue;
     brui_resizable_show(br->plots.arr[i].resizable_handle, true);
@@ -458,13 +482,55 @@ void br_plotter_switch_3d(br_plotter_t* br) {
     return;
   }
   br_plotter_add_plot_3d(br);
+  */
+}
+
+int br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t kind) {
+  br_camera_t cam = {0};
+  switch (kind) {
+    case br_camera_2d: {
+#if defined(__EMSCRIPTEN__)
+      float def_zoom = 10.f;
+#else
+      float def_zoom = 1.f;
+#endif
+      cam.kind = br_camera_2d;
+      cam.cam2d.zoom_ah = br_anim2d_new(&br->uiw.anims, BR_VEC2D(def_zoom, def_zoom), BR_VEC2D(def_zoom, def_zoom));
+      cam.cam2d.offset_ah = br_anim2d_new(&br->uiw.anims, BR_VEC2D(0,0), BR_VEC2D(0,0));
+    } break;
+    case br_camera_3d: {
+      cam.cam3d.eye_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 100));
+      br_anim_slerp(&br->uiw.anims, cam.cam3d.eye_ah, true);
+      cam.cam3d.target_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 0));
+      cam.cam3d.up = BR_VEC3(0, 1, 0);
+      cam.cam3d.fov_y = 1.f;
+      cam.cam3d.near_plane = 0.1f;
+      cam.cam3d.far_plane = 1e3f;
+    } break;
+    default: {
+      BR_TODO("Cam: %d", kind);
+    }
+  }
+  int camera_i = brfl_push(br->cameras, cam);
+  return camera_i;
 }
 
 int br_plotter_add_plot_2d(br_plotter_t* br) {
   float padding = 4.f;
   br_size_t window_size = BR_SIZEI_TOF(br->uiw.pl.viewport.size);
   br_extent_t ex = BR_EXTENT(padding, padding, window_size.width - padding*2, window_size.height - padding*2);
-  br_plot_t plot = br_plot_2d(&br->uiw.anims, br->ui.default_grid_line_thickenss);
+  br_anims_t* anims = &br->uiw.anims;
+  br_drawable_t drawable = {
+    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+    .thickness_ah = br_animf_new(anims, 0.5f, 0.5f),
+    .camera_i = br_plotter_add_camera(br, br_camera_2d),
+    .kind = br_drawable_grid,
+    .visible_ah = br_animf_new(anims, 1, 1),
+  };
+  int drawable_i = brfl_push(br->drawables, drawable);
+  br_plot_t plot = {
+    .first_drawable_i = drawable_i,
+  };
   br_plot_create_texture(&plot, ex);
   plot.resizable_handle = brui_resizable_new2(&br->uiw.resizables, ex, 0, (brui_resizable_t) { .tag = 100, .title_enabled = true });
 #if defined(__EMSCRIPTEN__)
@@ -477,14 +543,196 @@ int br_plotter_add_plot_2d(br_plotter_t* br) {
   return br->plots.len - 1;
 }
 
+typedef struct {
+  float l, r;
+  float thick;
+} br_mesh_line_thick;
+
+int get_points(int n, br_mesh_line_thick* arr, double to, double from, double extent, double line_thickness) {
+  double diff = fabs(to - from);
+  double real_exp = log10(diff / 2.f);
+  double exp = floor(real_exp);
+  double base = pow(10.0, exp);
+  double start = floor(from / base) * base;
+  n = br_i_min((int)(diff / base) + 3, n);
+  double thickness_base = 2.0 - n / 20.0;
+  if (thickness_base < 1.0) thickness_base = 1.0;
+  for (int i = 0; i < n; ++i) {
+    double cur = start + i*base;
+    double thick = thickness_base;
+    double higher = fabs(cur / (base * 10));
+    if (fabs(higher - round(higher)) < 0.01) thick = 5.0;
+
+    double from_start = cur - from;
+    double uv = 2.0 * from_start / diff - 1.0;
+    double thick_real = 14.0/extent * line_thickness;
+    double l = uv - thick_real;
+    double r = uv + thick_real;
+    arr[i] = (br_mesh_line_thick) { .l = (float)l, .r = (float)r, .thick = (float)thick };
+  }
+  return n;
+}
+
+static void br_mesh_grid_3d_line_draw2(br_vec3_t p1, br_vec3_t p2, br_vec3_t eye, br_vec3_t color, float far_plane, br_vec3_t normal) {
+  (void)far_plane;
+  br_vec3_t diff = br_vec3_sub(p2, p1);
+  float dist1 = br_vec3_dist(eye, p1);
+  float dist2 = br_vec3_dist(eye, p2);
+  float thick1 =  dist1 * 0.002f;
+  float thick2 =  dist2 * 0.002f;
+  br_vec3_t r1 = br_vec3_normalize(br_vec3_cross(br_vec3_sub(eye, p1), diff));
+  br_vec3_t r2 = br_vec3_normalize(br_vec3_cross(br_vec3_sub(eye, p2), diff));
+  br_vec3_t bl = br_vec3_add(br_vec3_scale(r1, -thick1), p1);
+  br_vec3_t br = br_vec3_add(br_vec3_scale(r1, thick1), p1);
+  br_vec3_t tr = br_vec3_add(br_vec3_scale(r2, thick2), p2);
+  br_vec3_t tl = br_vec3_add(br_vec3_scale(r2, -thick2), p2);
+  br_shader_grid_3d_push_quad(br_plotter.br->uiw.shaders.grid_3d, (br_shader_grid_3d_el_t[4]) {
+      { .pos = BR_VEC4_31(bl, -1), .normal = normal, .color = color },
+      { .pos = BR_VEC4_31(br,  1), .normal = normal, .color = color },
+      { .pos = BR_VEC4_31(tr,  1), .normal = normal, .color = color },
+      { .pos = BR_VEC4_31(tl, -1), .normal = normal, .color = color },
+  });
+}
+
+static void br_mesh_grid_3d_line_draw(br_vec3_t p1, br_vec3_t p2, br_vec3_t eye, br_vec3_t color, float far_plane, br_vec3_t normal) {
+  br_vec3_t diff = br_vec3_sub(p2, p1);
+  float diff_sq = br_vec3_dot(diff, diff);
+  if (diff_sq < 1e-6f) return;  // Degenerate line
+  br_vec3_t to_eye_p1 = br_vec3_sub(eye, p1);
+  float t = br_vec3_dot(to_eye_p1, diff) / diff_sq;
+  t = fmaxf(0.0f, fminf(1.0f, t));
+  br_vec3_t closest = br_vec3_add(p1, br_vec3_scale(diff, t));
+
+  br_mesh_grid_3d_line_draw2(p1, closest, eye, color, far_plane, normal);
+  br_mesh_grid_3d_line_draw2(closest, p2, eye, color, far_plane, normal);
+}
+
+static void br_mesh_grid_3d_draw(br_vec3_t normal, br_vec3_t up, br_size_t size, br_vec3_t eye, br_vec3_t origin, br_vec2_t base, br_vec3_t color) {
+  br_vec3_t right = br_vec3_normalize(br_vec3_cross(normal, up));
+  br_vec3_t start = origin;
+  br_vec2_t n = br_vec2_div(size.vec, base);
+  start = br_vec3_sub(start, br_vec3_scale(up, size.height/2));
+  start = br_vec3_sub(start, br_vec3_scale(right, size.width/2));
+  for (int i = 1; i < (int)n.x; ++i) {
+    br_vec3_t p1 = br_vec3_add(start, br_vec3_scale(right, ((float)i)*base.x));
+    br_vec3_t p2 = br_vec3_add(p1, br_vec3_scale(up, size.height));
+    br_mesh_grid_3d_line_draw(p1, p2, eye, color, 1000.f, normal);
+  }
+  for (int i = 1; i < (int)n.y; ++i) {
+    br_vec3_t p1 = br_vec3_add(start, br_vec3_scale(up, ((float)i)*base.y));
+    br_vec3_t p2 = br_vec3_add(p1, br_vec3_scale(right, size.width));
+    br_mesh_grid_3d_line_draw(p1, p2, eye, color, 1000.f, normal);
+  }
+}
+
+void br_plotter_grid_draw(br_plotter_t* plotter, int drawable_i, br_u32 texture_id) {
+#define BR_MESH_LINE_THICK_N 32
+  br_mesh_line_thick line_thicks[BR_MESH_LINE_THICK_N];
+  br_extent_t ex = brgl_framebuffer_last_draw_extent(texture_id);
+  br_shaders_t* shaders = &plotter->uiw.shaders;
+  br_drawable_t drawable = br_da_get(plotter->drawables, drawable_i);
+  br_camera_t camera = br_da_get(plotter->cameras, drawable.camera_i);
+  br_theme_t theme = plotter->uiw.theme;
+  br_anims_t* anims = &plotter->uiw.anims;
+  switch (camera.kind) {
+    case br_camera_2d: {
+      BR_PROFILE("grid_draw_2d") {
+        br_shader_grid_t* grid = shaders->grid;
+        br_cam2d_t cam = camera.cam2d;
+        grid->uvs.bg_color_uv = BR_COLOR_TO4(theme.colors.plot_bg);
+        grid->uvs.lines_color_uv = BR_COLOR_TO4(theme.colors.grid_lines);
+        br_vec2d_t from = br_cam2d_unapply(cam, BR_VEC2(ex.x, ex.y + ex.height), ex);
+        br_vec2d_t to = br_cam2d_unapply(cam, BR_VEC2(ex.x + ex.width, ex.y), ex);
+        float thickness = br_animf(anims, drawable.thickness_ah);
+        {
+          int n = get_points(BR_MESH_LINE_THICK_N, line_thicks, to.x, from.x, ex.width, thickness);
+          for (int i = 0; i < n; ++i) {
+            float thick = line_thicks[i].thick;
+            float l = line_thicks[i].l;
+            float r = line_thicks[i].r;
+            br_shader_grid_push_quad(grid, (br_shader_grid_el_t[4]) {
+                { .vert = BR_VEC3(l,  1.f, -1.f/thick) },
+                { .vert = BR_VEC3(r,  1.f,  1.f/thick) },
+                { .vert = BR_VEC3(r, -1.f,  1.f/thick) },
+                { .vert = BR_VEC3(l, -1.f, -1.f/thick) },
+            });
+          }
+        }
+        {
+          int n = get_points(BR_MESH_LINE_THICK_N, line_thicks, to.y, from.y, ex.height, thickness);
+          for (int i = 0; i < n; ++i) {
+            float thick = line_thicks[i].thick;
+            float d = line_thicks[i].l;
+            float u = line_thicks[i].r;
+            br_shader_grid_push_quad(grid, (br_shader_grid_el_t[4]) {
+                { .vert = BR_VEC3(-1.f, u, -1.f/thick) },
+                { .vert = BR_VEC3( 1.f, u, -1.f/thick) },
+                { .vert = BR_VEC3( 1.f, d,  1.f/thick) },
+                { .vert = BR_VEC3(-1.f, d,  1.f/thick) },
+            });
+          }
+        }
+      }
+    } break;
+    case br_camera_3d: {
+      BR_PROFILE("grid_draw_3d") {
+        br_cam3d_t cam = camera.cam3d;
+        br_vec3_t eye = br_anim3(anims, cam.eye_ah);
+        br_vec3_t target = br_anim3(anims, cam.target_ah);
+        br_vec2_t re = (br_vec2_t) { .x = ex.width, .y = ex.height };
+        br_mat_t per = br_mat_perspective(cam.fov_y, re.x / re.y, cam.near_plane, cam.far_plane);
+        br_mat_t look = br_mat_look_at(eye, target, cam.up);
+        br_mat_t mvp = br_mat_mul(look, per);
+        shaders->grid_3d->uvs.m_mvp_uv = mvp;
+        shaders->grid_3d->uvs.bg_color_uv = BR_COLOR_TO4(theme.colors.plot_bg).xyz;
+        shaders->grid_3d->uvs.eye_uv = eye;
+        shaders->grid_3d->uvs.target_uv = target;
+        br_vec3_t color = BR_COLOR_TO4(theme.colors.grid_lines).xyz;
+        static float angle = 0;
+        //angle += 0.01;
+        br_mesh_grid_3d_draw(br_vec3_rot(BR_VEC3(0, 0, 1), BR_VEC3(1, 0, 0), angle), br_vec3_rot(BR_VEC3(0, 1, 0), BR_VEC3(1, 0, 0), angle), BR_SIZE(100, 100), eye, BR_VEC3(0, 0, 0), BR_VEC2(10, 10), color);
+        br_mesh_grid_3d_draw(br_vec3_rot(BR_VEC3(0, 1, 0), BR_VEC3(1, 0, 0), angle), br_vec3_rot(BR_VEC3(0, 0, 1), BR_VEC3(1, 0, 0), angle), BR_SIZE(100, 100), eye, BR_VEC3(0, 0, 0), BR_VEC2(10, 10), color);
+        br_mesh_grid_3d_draw(br_vec3_rot(BR_VEC3(1, 0, 0), BR_VEC3(1, 0, 0), angle), br_vec3_rot(BR_VEC3(0, 1, 0), BR_VEC3(1, 0, 0), angle), BR_SIZE(100, 100), eye, BR_VEC3(0, 0, 0), BR_VEC2(10, 10), color);
+      }
+    } break;
+    default: BR_UNREACHABLE("camera kind: %d", camera.kind);
+  }
+}
+
+void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
+  br_plot_t plot = br_da_get(plotter->plots, plot_i);
+
+  br_extent_t texture_extent = brgl_framebuffer_last_draw_extent(plot.texture_id);
+  int drawable_i = plot.first_drawable_i;
+  br_drawable_t drawable = br_da_get(plotter->drawables, drawable_i);
+
+  bool has_more = true;
+  while (has_more) {
+    switch (drawable.kind) {
+      case br_drawable_free: has_more = false; break;
+      case br_drawable_data: {
+        br_data_t const* g = br_data_get1(plotter->groups, drawable.group_id);
+        br_resampling_draw(g->resampling, g, drawable, texture_extent);
+      } break;
+      case br_drawable_grid: {
+        br_plotter_grid_draw(plotter, drawable_i, plot.texture_id);
+      } break;
+      case br_drawable_grid_numbers: {
+        BR_TODO("Numbers");
+      } break;
+      default: {
+        BR_TODO("Drawable %d", drawable.kind);
+      } break;
+    }
+  }
+}
+
+
 int br_plotter_add_plot_3d(br_plotter_t* br) {
   float padding = 4;
   br_extent_t ex = BR_EXTENT(padding, padding, (float)(br->uiw.pl.viewport.width) - 2.f * padding, (float)(br->uiw.pl.viewport.height) - 2.f * padding);
   br_plot_t plot = {
-    .data_info = { 0 },
     .follow = false,
-    .jump_around = false,
-    .kind = br_plot_kind_3d,
     .ddd =  {
       .up = BR_VEC3(0, 1, 0),
       .fov_y = 1,

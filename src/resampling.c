@@ -10,6 +10,7 @@
 #include "src/br_shaders.h"
 #include "src/br_anim.h"
 #include "src/br_series.h"
+#include "src/br_camera.h"
 #include "include/br_free_list_header.h"
 
 // Memory[MB] - MAX_LEN
@@ -61,6 +62,7 @@ static BR_THREAD_LOCAL struct {
   float* cull_min;
   br_anims_t* anims;
   br_serieses_t* serieses;
+  br_cameras_t* cameras;
 } br_resampling;
 
 void br_resampling_construct(br_shaders_t* shaders, float* min_sampling, float* cull_min, br_anims_t* anims, br_serieses_t* serieses) {
@@ -427,8 +429,7 @@ static void br_resampling_draw22(br_resampling_nodes_2d_allocator_t const* const
   }
 }
 
-static void br_resampling_draw32(br_resampling_t const* const res, size_t index, br_data_t const* const pg, br_plot_t* const plot) {
-  BR_ASSERTF(plot->kind == br_plot_kind_3d, "Kind is %d", plot->kind);
+static void br_resampling_draw32(br_resampling_t const* const res, size_t index, br_data_t const* const pg, br_cam3d_t cam) {
   BR_ASSERTF(pg->kind == br_data_kind_2d, "Kind is %d", pg->kind);
   //ZoneScopedN("br_resampling_3d");
   float const* xs = br_data_series_local(*pg, 0);
@@ -450,13 +451,12 @@ static void br_resampling_draw32(br_resampling_t const* const res, size_t index,
     br_resampling_node_to_vecs(node, is_end, xs, ys, pss, &len);
     br_mesh_3d_gen_line_strip2(res->args_3d, pss, len);
   } else {
-    br_resampling_draw32(res, node.base.child1, pg, plot);
-    br_resampling_draw32(res, node.base.child2, pg, plot);
+    br_resampling_draw32(res, node.base.child1, pg, cam);
+    br_resampling_draw32(res, node.base.child2, pg, cam);
   }
 }
 
-static void br_resampling_draw33(br_resampling_t const* const res, size_t index, br_data_t const* const pg, br_plot_t* const plot) {
-  BR_ASSERTF(plot->kind == br_plot_kind_3d, "Kind is %d", plot->kind);
+static void br_resampling_draw33(br_resampling_t const* const res, size_t index, br_data_t const* const pg, br_cam3d_t cam) {
   BR_ASSERTF(pg->kind == br_data_kind_3d, "Kind is %d", pg->kind);
   //ZoneScopedN("br_resampling_3d");
   float const* xs = br_data_series_local(*pg, 0);
@@ -464,8 +464,8 @@ static void br_resampling_draw33(br_resampling_t const* const res, size_t index,
   float const* zs = br_data_series_local(*pg, 2);
   br_resampling_nodes_3d_t node = res->ddd.arr[index];
   br_mat_t mvp = res->args_3d.mvp;
-  br_vec3_t eye = br_anim3(br_resampling.anims, plot->ddd.eye_ah);
-  br_vec3_t target = br_anim3(br_resampling.anims, plot->ddd.target_ah);
+  br_vec3_t eye = br_anim3(br_resampling.anims, cam.eye_ah);
+  br_vec3_t target = br_anim3(br_resampling.anims, cam.target_ah);
   if (false == br_resampling_nodes_3d_is_inside(&node, pg, mvp)) return;
   size_t len = br_data_len(*pg);
   bool is_end = len == node.base.index_start + node.base.len_with_nans;
@@ -499,8 +499,8 @@ static void br_resampling_draw33(br_resampling_t const* const res, size_t index,
       cur = indexies[i];
     }
   } else {
-    br_resampling_draw33(res, node.base.child1, pg, plot);
-    br_resampling_draw33(res, node.base.child2, pg, plot);
+    br_resampling_draw33(res, node.base.child1, pg, cam);
+    br_resampling_draw33(res, node.base.child2, pg, cam);
   }
 }
 
@@ -510,15 +510,18 @@ static inline float br_vec3_angle2(br_vec3_t v1, br_vec3_t v2) {
   return acosf(dot/len);
 }
 
-void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_plot_t* plot, float pd_thickness, br_extent_t extentf) {
+void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t drawable, br_extent_t extentf) {
   double start = brpl_time();
   if (res->common.len == 0) return;
-  switch (plot->kind) {
-    case br_plot_kind_2d: {
+  br_camera_t cam = br_da_get(*br_resampling.cameras, drawable.camera_i);
+  switch (cam.kind) {
+    case br_camera_2d: {
       switch (pg->kind) {
         case br_data_kind_2d: {
-          br_vec2d_t zoom  = br_anim2d(br_resampling.anims, plot->dd.zoom_ah);
-          br_vec2d_t offset= br_anim2d(br_resampling.anims, plot->dd.offset_ah);
+          br_cam2d_t cam2d = cam.cam2d;
+          br_vec2d_t zoom  = br_anim2d(br_resampling.anims, cam2d.zoom_ah);
+          br_vec2d_t offset= br_anim2d(br_resampling.anims, cam2d.offset_ah);
+          float thickness = br_animf(br_resampling.anims, drawable.thickness_ah);
 
           br_extentd_t extent = BR_EXTENTI_TOD(extentf);
 
@@ -526,13 +529,13 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_plot_t* pl
           res->culler.args.zoom        = br_data_zoom_to_local(*pg, zoom);
           br_vec2_t offsetf = br_data_v2_to_local(*pg, offset);
           res->culler.args.offset = BR_VEC2_TOD(offsetf);
-          res->culler.args.line_thickness = plot->line_thickness * pd_thickness;
+          res->culler.args.line_thickness = thickness;
           res->culler.args.prev[0] = BR_VEC2(0, 0);
           res->culler.args.prev[1] = BR_VEC2(0, 0);
 
           br_resampling.shaders->line->uvs.color_uv = BR_COLOR_TO4(pg->color).xyz;
-          br_extentd_t plot_rect = br_plot2d_extent_to_plot(*plot, BR_EXTENTD_TOF(extent));
-          plot_rect = br_data_ex_to_local(*pg, plot_rect);
+          br_extentd_t plot_rect = br_cam2d_unapply_extent(cam2d, BR_EXTENTD_TOF(extent));
+          plot_rect = br_data_ex_to_local(*pg, plot_rect); 
 
           br_resampling_draw22(&res->dd, 0, pg, BR_EXTENTD_TOF(plot_rect));
           br_line_culler_end(&res->culler);
@@ -543,13 +546,14 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_plot_t* pl
         default: BR_UNREACHABLE("Unknown data kind %d", pg->kind);
       }
     } break;
-    case br_plot_kind_3d: {
-      br_vec3_t target = br_anim3(br_resampling.anims, plot->ddd.target_ah);
-      br_vec3_t eye = br_anim3(br_resampling.anims, plot->ddd.eye_ah);
+    case br_camera_3d: {
+      br_cam3d_t cam3d = cam.cam3d;
+      br_vec3_t target = br_anim3(br_resampling.anims, cam3d.target_ah);
+      br_vec3_t eye = br_anim3(br_resampling.anims, cam3d.eye_ah);
       br_vec2_t re = (br_vec2_t) { .x = extentf.width, .y = extentf.height };
       br_mat_t model = br_data_model_mat(*pg);
-      br_mat_t view = br_mat_look_at(eye, target, plot->ddd.up);
-      br_mat_t perspective = br_mat_perspective(plot->ddd.fov_y, re.x / re.y, plot->ddd.near_plane, plot->ddd.far_plane);
+      br_mat_t view = br_mat_look_at(eye, target, cam3d.up);
+      br_mat_t perspective = br_mat_perspective(cam3d.fov_y, re.x / re.y, cam3d.near_plane, cam3d.far_plane);
       br_mat_t vp = br_mat_mul(view, perspective);
       br_resampling.shaders->line_3d->uvs.m_vp_uv = vp;
       br_resampling.shaders->line_3d->uvs.eye_uv = br_vec3_sub(eye, target);
@@ -562,22 +566,28 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_plot_t* pl
 
       switch (pg->kind) {
         case br_data_kind_2d: {
-          br_resampling_draw32(res, 0, pg, plot);
+          br_resampling_draw32(res, 0, pg, cam3d);
         } break;
         case br_data_kind_3d: {
-          br_resampling_draw33(res, 0, pg, plot);
+          br_resampling_draw33(res, 0, pg, cam3d);
         } break;
         default: BR_UNREACHABLE("Data kind: %d", pg->kind);
       }
       br_shaders_draw_all(*br_resampling.shaders);
     } break;
-    default: BR_UNREACHABLE("Unknown plot kind %d", plot->kind);
+    default: BR_UNREACHABLE("Unknown cam kind %d", cam.kind);
   }
   res->render_time = brpl_time() - start;
   ++res->draw_count;
 }
 
+// TODO: Counting should be done in the data, not in resampling.
+//       I think. Or maybe in the drawable.
+// Maybe this should be normalized for all drawables: 0 - lowest culling. 1 - highest culling.
+// And it should be renamed to cull_factor.
+/*
 void br_resampling_change_something(br_datas_t pg) {
+
   uint32_t draw_count = 0;
   brfl_foreach(i, pg) draw_count += pg.arr[i].resampling->draw_count;
   if (draw_count == 0) return;
@@ -585,7 +595,7 @@ void br_resampling_change_something(br_datas_t pg) {
   brfl_foreach(i, pg) {
     if (pg.arr[i].resampling->draw_count == 0) continue;
     double delta = (pg.arr[i].resampling->render_time - target);
-    double mul = 1.0 + 10.0f* (delta);
+    double mul = 1.0 + 10.0f * (delta);
 
     pg.arr[i].resampling->something *= (float)mul;
     pg.arr[i].resampling->something2 *= (float)mul;
@@ -595,6 +605,7 @@ void br_resampling_change_something(br_datas_t pg) {
     pg.arr[i].resampling->draw_count = 0;
   }
 }
+*/
 
 double br_resampling_get_draw_time(br_resampling_t* res) {
   return res->render_time;

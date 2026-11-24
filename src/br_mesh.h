@@ -34,7 +34,3 @@ void br_mesh_3d_gen_line_strip1(br_mesh_line_3d_t args, float const* xs, float c
 void br_mesh_3d_gen_line_strip2(br_mesh_line_3d_t args, br_vec2_t const* ps, size_t len);
 void br_mesh_3d_gen_line_strip3(br_mesh_line_3d_t args, float const* xs, float const* ys, size_t len);
 
-typedef struct br_theme_t br_theme_t;
-typedef struct br_plot_t br_plot_t;
-void br_mesh_grid_draw(br_plot_t* plot, br_theme_t* theme);
-

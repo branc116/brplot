@@ -1217,14 +1217,15 @@ static void brgui_draw_about(br_plotter_t* br) {
   if (brui_resizable_temp_pop()) br->ui.show_about = false;
 }
 
-void brgui_draw_grid_numbers(br_plot_t* plot) {
+void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable) {
   // TODO 2D/3D
   //assert(plot->kind == br_plot_kind_2d);
   if(plot->kind != br_plot_kind_2d) return;
 
   BR_PROFILE_START("draw_grid_numbers");
-  br_extent_t vpf = brgl_framebuffer_last_draw_extent(plot->texture_id);
-  br_extentd_t r = br_plot2d_extent_to_plot(*plot, vpf);
+  br_extent_t vpf = brgl_framebuffer_last_draw_extent(texture_id);
+  br_camera_2d_t camera = br_da_get(plotter->cameras).2d;
+  br_extentd_t r = br_camera_apply_extent(camera, vpf);
   char* scrach = br_scrach_get(128);
   br_vec2d_t sz = BR_VEC2_TOD(vpf.size.vec);
   brtr_stack_el_t* el = brtr_state();

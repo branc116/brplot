@@ -11,6 +11,8 @@
 #include "src/br_theme.h"
 #include "src/br_ui.h"
 #include "src/br_series.h"
+#include "src/br_camera.h"
+
 
 #if BR_HAS_HOTRELOAD
 typedef struct br_plotter_t br_plotter_t;
@@ -33,8 +35,7 @@ typedef struct br_plotter_callback_t {
 
 typedef enum br_plotter_entity_kind_t {
   br_plotter_entity_none,
-  br_plotter_entity_plot_2d,
-  br_plotter_entity_plot_3d,
+  br_plotter_entity_plot,
   br_plotter_entity_ui,
   br_plotter_entity_text_input,
 } br_plotter_entity_kind_t;
@@ -48,6 +49,7 @@ typedef struct br_plotter_ui_t {
   brgui_csv_reader_t csv_state;
   brgui_add_expression_t add_expression;
   brgui_show_data_t show_data;
+
   int menu_extent_handle;
   float min_sampling;
   float cull_min;
@@ -99,6 +101,8 @@ typedef struct br_plotter_t {
     br_plotter_callback_t* arr;
     size_t len, cap;
   } callbacks;
+  br_cameras_t cameras;
+  br_drawables_t drawables;
 
   // Any thread can write to this q, only render thread can pop
   q_commands* commands;
@@ -148,6 +152,9 @@ void        br_plotter_frame_end(br_plotter_t* br);
 void        br_plotter_datas_deinit(br_plotter_t* br);
 void        br_plotter_datas_deinit_in_plot(br_plotter_t* br, int plot_id);
 void        br_plotter_datas_empty_in_plot(br_plotter_t* br, int plot_id);
+
+void        br_plotter_grid_draw(br_plotter_t* plotter, int drawable_i, br_u32 texture_id);
+void        br_plotter_plot_draw(br_plotter_t* plotter, int plot_i);
 
 // Platform specific
 void br_plotter_init_specifics_platform(br_plotter_t* br, int width, int height);
