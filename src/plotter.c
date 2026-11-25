@@ -61,9 +61,12 @@ void br_plotter_init(br_plotter_t* br) {
   br_resampling_construct(&br->uiw.shaders, &br->ui.min_sampling, &br->ui.cull_min, &br->uiw.anims, &br->serieses);
   br_data_construct(&br->uiw.sp, &br->uiw.anims, &br->serieses);
   br_mesh_construct(&br->uiw.shaders, &br->ui.debug, &br->uiw.theme, &br->uiw.anims);
-  br_plot_construct(&br->uiw.anims);
+  br_plot_construct(&br->plots, &br->uiw.anims, &br->drawables);
   br_camera_init(&br->uiw.anims);
   br->ui.default_grid_line_thickenss = 1.5f;
+
+  br_drawable_t zero_drawable = {0};
+  brfl_push(br->drawables, zero_drawable);
 
 #if BR_HAS_HOTRELOAD
   br_hotreload_start(&br->hot_state);
@@ -115,10 +118,22 @@ void br_plotter_one_iter(br_plotter_t* br) {
   br_plotter_update(br);
 }
 
-br_camera_t br_plot_active_camera(br_plotter_t* br, int plot_i) {
+int br_plot_active_camera_index(br_plotter_t* br, int plot_i) {
   br_plot_t plot = br_da_get(br->plots, plot_i);
-  br_drawable_t drawable = br_da_get(br->drawables, plot.first_drawable_i);
-  br_camera_t cam = br_da_get(br->cameras, drawable.camera_i);
+  
+  int active_drawable_i = plot.active_drawable_i;
+  if (0 == active_drawable_i) active_drawable_i = plot.first_drawable_i;
+
+  br_drawable_t drawable = br_da_get(br->drawables, active_drawable_i);
+
+  int ret = drawable.camera_i;
+  BR_LOGI("Active drawable=%d %d, active cam = %d", plot.active_drawable_i, active_drawable_i, ret);
+  return ret;
+}
+
+br_camera_t br_plot_active_camera(br_plotter_t* br, int plot_i) {
+  int camera_i = br_plot_active_camera_index(br, plot_i);
+  br_camera_t cam = br_da_get(br->cameras, camera_i);
   return cam;
 }
 
@@ -488,6 +503,7 @@ void br_plotter_switch_3d(br_plotter_t* br) {
 
 int br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t kind) {
   br_camera_t cam = {0};
+  cam.kind = kind;
   switch (kind) {
     case br_camera_2d: {
 #if defined(__EMSCRIPTEN__)
@@ -495,12 +511,11 @@ int br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t kind) {
 #else
       float def_zoom = 1.f;
 #endif
-      cam.kind = br_camera_2d;
       cam.cam2d.zoom_ah = br_anim2d_new(&br->uiw.anims, BR_VEC2D(def_zoom, def_zoom), BR_VEC2D(def_zoom, def_zoom));
       cam.cam2d.offset_ah = br_anim2d_new(&br->uiw.anims, BR_VEC2D(0,0), BR_VEC2D(0,0));
     } break;
     case br_camera_3d: {
-      cam.cam3d.eye_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 100));
+      cam.cam3d.eye_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(100, 0, 0), BR_VEC3(0, 0, 100));
       br_anim_slerp(&br->uiw.anims, cam.cam3d.eye_ah, true);
       cam.cam3d.target_ah = br_anim3_new(&br->uiw.anims, BR_VEC3(0, 0, 0), BR_VEC3(0, 0, 0));
       cam.cam3d.up = BR_VEC3(0, 1, 0);
@@ -677,12 +692,11 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
 
   br_extent_t texture_extent = brgl_framebuffer_last_draw_extent(plot.texture_id);
   int drawable_i = plot.first_drawable_i;
-  br_drawable_t drawable = br_da_get(plotter->drawables, drawable_i);
 
-  bool has_more = true;
-  while (has_more) {
+  while (drawable_i) {
+    br_drawable_t drawable = br_da_get(plotter->drawables, drawable_i);
     switch (drawable.kind) {
-      case br_drawable_free: has_more = false; break;
+      case br_drawable_free: break;
       case br_drawable_data: {
         br_data_t const* g = br_data_get1(plotter->groups, drawable.group_id);
         br_resampling_draw(g->resampling, g, drawable, texture_extent);
@@ -697,7 +711,7 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
         BR_TODO("Drawable %d", drawable.kind);
       } break;
     }
-    has_more = false;
+    drawable_i = drawable.next_i;
   }
 }
 
@@ -706,17 +720,7 @@ int br_plotter_add_plot(br_plotter_t* br, br_camera_kind_t camera_kind) {
   br_size_t window_size = BR_SIZEI_TOF(br->uiw.pl.viewport.size);
   br_extent_t ex = BR_EXTENT(padding, padding, window_size.width - padding*2, window_size.height - padding*2);
   br_anims_t* anims = &br->uiw.anims;
-  br_drawable_t drawable = {
-    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
-    .thickness_ah = br_animf_new(anims, 0.5f, 0.5f),
-    .camera_i = br_plotter_add_camera(br, camera_kind),
-    .kind = br_drawable_grid,
-    .visible_ah = br_animf_new(anims, 1, 1),
-  };
-  int drawable_i = brfl_push(br->drawables, drawable);
-  br_plot_t plot = {
-    .first_drawable_i = drawable_i,
-  };
+  br_plot_t plot = {0};
   br_plot_create_texture(&plot, ex);
   plot.resizable_handle = brui_resizable_new2(&br->uiw.resizables, ex, 0, (brui_resizable_t) { .tag = 100, .title_enabled = true });
 #if defined(__EMSCRIPTEN__)
@@ -726,7 +730,18 @@ int br_plotter_add_plot(br_plotter_t* br, br_camera_kind_t camera_kind) {
   brui_resizable_show(plot.menu_resizable_handle, false);
   plot.legend_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(ex.width - 110, 10, 100, 60), plot.resizable_handle, (brui_resizable_t) { .tag = 102 });
   br_da_push_t(int, (br->plots), plot);
-  return br->plots.len - 1;
+  int plot_i = br->plots.len - 1;
+
+  br_drawable_t drawable = {
+    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+    .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
+    .camera_i = br_plotter_add_camera(br, camera_kind),
+    .kind = br_drawable_grid,
+    .visible_ah = br_animf_new(anims, 1, 1),
+  };
+  br_plot_add_drawable(plot_i, drawable);
+
+  return plot_i;
 }
 
 void br_plotter_remove_plot(br_plotter_t* br, int plot_index) {

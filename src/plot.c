@@ -10,11 +10,15 @@
 #include "src/br_ui.h"
 
 static BR_THREAD_LOCAL struct {
+  br_plots_t* plots;
   br_anims_t* anims;
+  br_drawables_t* drawables;
 } br_plot_state;
 
-void br_plot_construct(br_anims_t* anims) {
+void br_plot_construct(br_plots_t* plots, br_anims_t* anims, br_drawables_t* drawables) {
+  br_plot_state.plots = plots;
   br_plot_state.anims = anims;
+  br_plot_state.drawables = drawables;
 }
 
 void br_plot_deinit(br_plot_t* plot) {
@@ -24,6 +28,41 @@ void br_plot_deinit(br_plot_t* plot) {
 
 void br_plot_create_texture(br_plot_t* br, br_extent_t extent) {
   br->texture_id = brgl_create_framebuffer((int)extent.width, (int)extent.height);
+}
+
+int br_plot_add_drawable(int plot_i, br_drawable_t drawable) {
+  br_plot_t* plot = &br_da_get(*br_plot_state.plots, plot_i);
+  drawable.plot_i = plot_i;
+  drawable.previous_i = plot->last_drawable_i;
+  int drawable_i = brfl_push(*br_plot_state.drawables, drawable);
+  if (plot->first_drawable_i == 0) {
+    plot->first_drawable_i = drawable_i;
+    plot->last_drawable_i  = drawable_i;
+  } else {
+    br_drawable_t* previous_last_drawable = &br_da_get(*br_plot_state.drawables, plot->last_drawable_i);
+    previous_last_drawable->next_i = drawable_i;
+    plot->last_drawable_i = drawable_i;
+  }
+  return drawable_i;
+}
+
+void br_plot_remove_drawable(int plot_i, int drawable_i) {
+  br_plot_t* plot = &br_da_get(*br_plot_state.plots, plot_i);
+  br_drawable_t drawable = br_da_get(*br_plot_state.drawables, drawable_i);
+  BR_ASSERT(drawable.plot_i == plot_i);
+
+  if (plot->last_drawable_i  == drawable_i) plot->last_drawable_i  = drawable.previous_i;
+  if (plot->first_drawable_i == drawable_i) plot->first_drawable_i = drawable.next_i;
+  
+  if (drawable.previous_i) {
+    br_drawable_t* prev = &br_da_get(*br_plot_state.drawables, drawable.previous_i);
+    prev->next_i = drawable.next_i;
+  }
+
+  if (drawable.next_i) {
+    br_drawable_t* next = &br_da_get(*br_plot_state.drawables, drawable.next_i);
+    next->previous_i = drawable.previous_i;
+  }
 }
 
 void br_plot_remove_group(br_plot_t* plot, int group_id) {

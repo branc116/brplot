@@ -12,6 +12,8 @@
 #define STB_RECT_PACK_IMPLEMENTATION
 #include "external/stb_rect_pack.h"
 
+#include "src/br_da.h"
+
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
@@ -111,18 +113,33 @@ image_t imgs[] = {
     .img = "folder",
     STATIC_ARRAY_INT(32)
   },
+  {
+    .img = "data",
+    STATIC_ARRAY_INT(32, 64)
+  },
+  {
+    .img = "grid",
+    STATIC_ARRAY_INT(32, 64)
+  },
+  {
+    .img = "numbers",
+    STATIC_ARRAY_INT(32)
+  },
 };
 
 int* image_sizes(int n, image_t* imgs, int* out_len) {
-  int out_cap = 16;
-  int* out_sizes = malloc(out_cap * sizeof(int));
-  *out_len = 0;
+  struct {
+    int* arr;
+    int len, cap;
+  } sizes = { 0 };
   for (int i = 0; i < n; ++i) {
     for (int j = 0; j < imgs[i].len; ++j) {
-      out_sizes[(*out_len)++] = imgs[i].arr[j];
+      br_da_push(sizes, imgs[i].arr[j]);
     }
   }
-  return out_sizes;
+
+  *out_len = sizes.len;
+  return sizes.arr;
 }
 
 typedef struct {

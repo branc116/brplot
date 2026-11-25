@@ -2,8 +2,13 @@
 #include <string.h>
 #include <errno.h>
 
+#include "src/br_pp.h"
+
+#define STBI_ASSERT BR_ASSERT
 #define STB_IMAGE_IMPLEMENTATION
 #include "external/stb_image.h"
+
+#define STBIW_ASSERT BR_ASSERT
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "external/stb_image_write.h"
 

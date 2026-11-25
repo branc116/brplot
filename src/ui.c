@@ -985,6 +985,7 @@ void brui_icon(float size, br_extent_t icon, br_color_t forground, br_color_t ba
     el->background = background;
     el->forground = forground;
     brtr_glyph_draw(BR_BB(TOP.cur_pos.x, TOP.cur_pos.y, TOP.cur_pos.x + size, TOP.cur_pos.y + size), icon);
+    TOP.cur_content_height = size + TOP.padding.y;
   brtr_state_pop();
 }
 

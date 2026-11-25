@@ -155,6 +155,11 @@ void        br_plotter_datas_empty_in_plot(br_plotter_t* br, int plot_id);
 void        br_plotter_grid_draw(br_plotter_t* plotter, int drawable_i, br_u32 texture_id);
 void        br_plotter_plot_draw(br_plotter_t* plotter, int plot_i);
 
+int         br_plot_active_camera_index(br_plotter_t* br, int plot_i);
+br_camera_t br_plot_active_camera(br_plotter_t* br, int plot_i);
+
+int         br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t camera_kind);
+
 // Platform specific
 void br_plotter_init_specifics_platform(br_plotter_t* br, int width, int height);
 void br_plotter_deinit_specifics_platform(br_plotter_t* br);

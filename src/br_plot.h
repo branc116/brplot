@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 typedef enum br_drawable_kind_t {
-  br_drawable_free,
+  br_drawable_free = 0,
   br_drawable_data,
   br_drawable_grid,
   br_drawable_grid_numbers,
@@ -14,6 +14,8 @@ typedef enum br_drawable_kind_t {
 typedef struct br_drawable_t {
   br_drawable_kind_t kind;
   int next_i;
+  int previous_i;
+  int plot_i;
   int camera_i;
 
   int thickness_ah;
@@ -43,6 +45,8 @@ typedef struct br_plot_t {
   int selected_data;
 
   int first_drawable_i;
+  int last_drawable_i;
+  int active_drawable_i;
 
   bool follow;
   bool is_deleted;
@@ -54,7 +58,7 @@ typedef struct br_plots_t {
 } br_plots_t;
 
 typedef struct br_anims_t br_anims_t;
-void br_plot_construct(br_anims_t* anims);
+void br_plot_construct(br_plots_t* plots, br_anims_t* anims, br_drawables_t* drawables);
 
 void br_plot_remove_group(br_plot_t* plot, int group_id);
 void br_plots_remove_group(br_plots_t plots, int group);
@@ -64,3 +68,6 @@ void br_plot_focus_visible(br_plot_t* plot, br_datas_t groups, br_extent_t ex);
 
 void br_plot_deinit(br_plot_t* plot);
 void br_plot_create_texture(br_plot_t* br, br_extent_t ex);
+
+int  br_plot_add_drawable(int plot_i, br_drawable_t drawable);
+void br_plot_remove_drawable(int plot_i, int drawable_i);

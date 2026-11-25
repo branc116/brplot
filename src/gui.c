@@ -32,7 +32,7 @@ typedef struct br_lines_t {
 static BR_THREAD_LOCAL br_lines_t br_log_lines;
 
 static void draw_left_panel(br_plotter_t* br);
-static bool brgui_draw_plot_menu(brsp_t* sp, br_plot_t* plot, br_anims_t* anims, br_datas_t datas);
+static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i);
 static void brgui_draw_legend(br_plot_t* plot, br_datas_t datas, br_theme_t* theme, br_plotter_t* br);
 static void brgui_draw_debug_window(br_plotter_t* br);
 static void brgui_draw_license(br_plotter_t* br);
@@ -95,7 +95,7 @@ void br_plotter_draw(br_plotter_t* br) {
         //brui_padding_set(BR_VEC2(0,0));
         brui_resizable_push(PLOT.resizable_handle);
           brui_framebuffer(PLOT.texture_id);
-          if (brgui_draw_plot_menu(&br->uiw.sp, &PLOT, &br->uiw.anims, br->groups)) to_remove = i;
+          if (brgui_draw_plot_menu(br, i)) to_remove = i;
           brgui_draw_legend(&PLOT, br->groups, &br->uiw.theme, br);
           brtr_stack_el_t* el = brtr_state_push();
             el->z = BR_Z_MAX - 10;
@@ -190,7 +190,7 @@ static void brgui_draw_legend(br_plot_t* plot, br_datas_t datas, br_theme_t* the
   float text_size = brui_text_size();
   brui_resizable_push(plot->legend_resizable_handle);
     BR_LOGW("Fix this. Legend");
-    /* 
+    /*
     bool is_active = brui_active();
     int active_group = -1;
     bool pressed = br->uiw.mouse.click;
@@ -841,7 +841,10 @@ void brgui_draw_add_expression(br_plotter_t* br) {
   }
 }
 
-static bool brgui_draw_plot_menu(brsp_t* sp, br_plot_t* plot, br_anims_t* anims, br_datas_t datas) {
+static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
+  br_plot_t* plot = &br_da_get(br->plots, plot_i);
+  br_anims_t* anims = &br->uiw.anims;
+
   float og_text_size = brui_text_size();
   float icon_size = og_text_size;
   bool ret = false;
@@ -863,6 +866,51 @@ static bool brgui_draw_plot_menu(brsp_t* sp, br_plot_t* plot, br_anims_t* anims,
       if (brui_button(BR_STRL("Remove Plot"))) {
         ret = true;
       }
+
+      int drawable_i = plot->first_drawable_i;
+      while (drawable_i) {
+        br_drawable_t* drawable = &br_da_get(br->drawables, drawable_i);
+        brtr_stack_el_t* tr_state = brtr_state();
+        brui_push();
+          float drawable_icon_size = icon_size*1.2f;
+          brui_vsplitvp(2, BRUI_SPLITA(drawable_icon_size), BRUI_SPLITR(1));
+            brui_icon(drawable_icon_size, br_icon_grid(drawable_icon_size), tr_state->background, tr_state->forground);
+          brui_vsplit_pop();
+            brui_text(BR_STRL("Grid"));
+          brui_vsplit_pop();
+          if (brui_buttonf("New Camera")) {
+            int camera_i = br_plotter_add_camera(br, br_camera_2d);
+            drawable->camera_i = camera_i;
+          }
+          if (brui_buttonf("Select")) {
+            BR_LOGI("Here");
+            plot->active_drawable_i = drawable_i;
+          }
+        brui_pop();
+        drawable_i = drawable->next_i;
+      }
+
+      if (brui_button(BR_STRL("Add Grid"))) {
+        br_drawable_t grid = {
+          .kind = br_drawable_grid,
+          .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+          .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
+          .visible_ah = br_animf_new(anims, 1, 1),
+          .camera_i = br_plot_active_camera_index(br, plot_i),
+        };
+        br_plot_add_drawable(plot_i, grid);
+      }
+      if (brui_button(BR_STRL("Add 3D Grid"))) {
+        br_drawable_t grid = {
+          .kind = br_drawable_grid,
+          .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+          .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
+          .visible_ah = br_animf_new(anims, 1, 1),
+          .camera_i = br_plotter_add_camera(br, br_camera_3d)
+        };
+        br_plot_add_drawable(plot_i, grid);
+      }
+      brui_button(BR_STRL("Add Data"));
 
       brui_text_size_set(og_text_size*1.2f);
       brui_checkbox(BR_STRL("Follow"), &plot->follow);
