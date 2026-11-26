@@ -26,9 +26,9 @@ bool brui_sliderf(br_strv_t text, float* val);
 bool brui_sliderf2(br_strv_t text, float* value);
 bool brui_sliderf3(br_strv_t text, float* value, int percision);
 bool brui_slideri(br_strv_t text, int* value);
-grid_t grid_begin(int cols);
-void grid_next(grid_t* g);
-void grid_end(grid_t* g);
+void brui_grid_begin(brui_grid_t* grid, int cols);
+void brui_grid_next(brui_grid_t* g);
+void brui_grid_end(brui_grid_t* g);
 void brui_vsplit(int n);
 void brui_vsplitarr(int n, brui_split_t* arr);
 void brui_vsplitvp(int n, ...);
@@ -38,6 +38,12 @@ void brui_border1(br_bb_t bb);
 void brui_border2(br_bb_t bb, bool active);
 bool brui_collapsable(br_strv_t name, brui_collapse_t* state);
 void brui_collapsable_end(void);
+
+bool brui_dropdown(bool* is_opened, br_strv_t name);
+bool brui_dropdownf(bool* is_opened, const char* fmt, ...);
+bool brui_dropdown_item(int value, br_strv_t text);
+bool brui_dropdown_itemf(int value, const char* fmt, ...);
+brui_dropdown_result_t brui_dropdown_end(void);
 
 void brui_push(void);
 brui_pop_t brui_pop(void);

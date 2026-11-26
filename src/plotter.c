@@ -58,7 +58,7 @@ br_plotter_t* br_plotter_malloc(void) {
 void br_plotter_init(br_plotter_t* br) {
   br_plotter.br = br;
   br_serieses_construct(&br->serieses);
-  br_resampling_construct(&br->uiw.shaders, &br->ui.min_sampling, &br->ui.cull_min, &br->uiw.anims, &br->serieses);
+  br_resampling_construct(&br->uiw.shaders, &br->ui.min_sampling, &br->ui.cull_min, &br->uiw.anims, &br->serieses, &br->cameras);
   br_data_construct(&br->uiw.sp, &br->uiw.anims, &br->serieses);
   br_mesh_construct(&br->uiw.shaders, &br->ui.debug, &br->uiw.theme, &br->uiw.anims);
   br_plot_construct(&br->plots, &br->uiw.anims, &br->drawables);
@@ -84,6 +84,10 @@ void br_plotter_init(br_plotter_t* br) {
   }
   if (br->ui.multisampling) brgl_enable_multisampling();
   else                      brgl_disable_multisampling();
+
+  int plot_i = br_plotter_add_plot(br, br_camera_2d);
+  br_plot_t* plot = &br_da_get(br->plots, plot_i);
+  brui_resizable_show(plot->menu_resizable_handle, true);
 }
 
 void br_plotter_deinit(br_plotter_t* br) {
@@ -127,7 +131,6 @@ int br_plot_active_camera_index(br_plotter_t* br, int plot_i) {
   br_drawable_t drawable = br_da_get(br->drawables, active_drawable_i);
 
   int ret = drawable.camera_i;
-  BR_LOGI("Active drawable=%d %d, active cam = %d", plot.active_drawable_i, active_drawable_i, ret);
   return ret;
 }
 
@@ -699,7 +702,9 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
       case br_drawable_free: break;
       case br_drawable_data: {
         br_data_t const* g = br_data_get1(plotter->groups, drawable.group_id);
-        br_resampling_draw(g->resampling, g, drawable, texture_extent);
+        if (g) {
+          br_resampling_draw(g->resampling, g, drawable, texture_extent);
+        }
       } break;
       case br_drawable_grid: {
         br_plotter_grid_draw(plotter, drawable_i, plot.texture_id);
@@ -715,6 +720,19 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
   }
 }
 
+br_drawable_t br_drawable_init(br_plotter_t* br, int plot_i, br_drawable_kind_t kind) {
+  br_anims_t* anims = &br->uiw.anims;
+  br_drawable_t drawable = {
+    .kind = kind,
+    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
+    .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
+    .visible_ah = br_animf_new(anims, 1, 1),
+    .camera_i = br_plot_active_camera_index(br, plot_i)
+  };
+  return drawable;
+}
+
+
 int br_plotter_add_plot(br_plotter_t* br, br_camera_kind_t camera_kind) {
   float padding = 4.f;
   br_size_t window_size = BR_SIZEI_TOF(br->uiw.pl.viewport.size);
@@ -729,16 +747,12 @@ int br_plotter_add_plot(br_plotter_t* br, br_camera_kind_t camera_kind) {
   plot.menu_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(0, 0, 300, ex.height), plot.resizable_handle, (brui_resizable_t) { .tag = 101 });
   brui_resizable_show(plot.menu_resizable_handle, false);
   plot.legend_resizable_handle = brui_resizable_new2(&br->uiw.resizables, BR_EXTENT(ex.width - 110, 10, 100, 60), plot.resizable_handle, (brui_resizable_t) { .tag = 102 });
+
   br_da_push_t(int, (br->plots), plot);
   int plot_i = br->plots.len - 1;
 
-  br_drawable_t drawable = {
-    .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
-    .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
-    .camera_i = br_plotter_add_camera(br, camera_kind),
-    .kind = br_drawable_grid,
-    .visible_ah = br_animf_new(anims, 1, 1),
-  };
+  br_drawable_t drawable = br_drawable_init(br, plot_i, br_drawable_grid);
+  drawable.camera_i = br_plotter_add_camera(br, camera_kind);
   br_plot_add_drawable(plot_i, drawable);
 
   return plot_i;

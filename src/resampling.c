@@ -64,7 +64,7 @@ static BR_THREAD_LOCAL struct {
   br_cameras_t* cameras;
 } br_resampling;
 
-void br_resampling_construct(br_shaders_t* shaders, float* min_sampling, float* cull_min, br_anims_t* anims, br_serieses_t* serieses) {
+void br_resampling_construct(br_shaders_t* shaders, float* min_sampling, float* cull_min, br_anims_t* anims, br_serieses_t* serieses, br_cameras_t* cameras) {
   br_resampling.anims = anims;
   br_resampling.serieses = serieses;
   br_resampling.powers_base = 2;
@@ -78,6 +78,7 @@ void br_resampling_construct(br_shaders_t* shaders, float* min_sampling, float* 
   br_resampling.shaders = shaders;
   br_resampling.min_sampling = min_sampling;
   br_resampling.cull_min = cull_min;
+  br_resampling.cameras = cameras;
 }
 
 br_resampling_t* br_resampling_malloc(br_data_kind_t kind) {
@@ -527,12 +528,13 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
 
           br_extentd_t extent = BR_EXTENTI_TOD(extentf);
 
-          res->culler.args.screen_size = BR_VEC2_TOD(extent.size);
-          res->culler.args.zoom        = br_data_zoom_to_local(*pg, zoom);
           br_vec2_t offsetf = br_data_v2_to_local(*pg, offset);
-          res->culler.args.offset = BR_VEC2_TOD(offsetf);
-          res->culler.args.prev[0] = BR_VEC2(0, 0);
-          res->culler.args.prev[1] = BR_VEC2(0, 0);
+
+          res->culler.args.screen_size    = BR_VEC2_TOD(extent.size);
+          res->culler.args.zoom           = br_data_zoom_to_local(*pg, zoom);
+          res->culler.args.offset         = BR_VEC2_TOD(offsetf);
+          res->culler.args.prev[0]        = BR_VEC2(0, 0);
+          res->culler.args.prev[1]        = BR_VEC2(0, 0);
 
           br_resampling.shaders->line->uvs.color_uv = BR_COLOR_TO4(pg->color).xyz;
           br_extentd_t plot_rect = br_cam2d_unapply_extent(cam2d, BR_EXTENTD_TOF(extent));
@@ -541,7 +543,6 @@ void br_resampling_draw(br_resampling_t* res, br_data_t const* pg, br_drawable_t
           br_resampling_draw22(&res->dd, 0, pg, BR_EXTENTD_TOF(plot_rect));
           br_line_culler_end(&res->culler);
           br_shader_line_draw(br_resampling.shaders->line);
-
         } break;
         case br_data_kind_3d: BR_ASSERTF(0, "Can't have 3d data on 2d plot.."); break;
         default: BR_UNREACHABLE("Unknown data kind %d", pg->kind);

@@ -158,6 +158,8 @@ void        br_plotter_plot_draw(br_plotter_t* plotter, int plot_i);
 int         br_plot_active_camera_index(br_plotter_t* br, int plot_i);
 br_camera_t br_plot_active_camera(br_plotter_t* br, int plot_i);
 
+br_drawable_t br_drawable_init(br_plotter_t* br, int plot_i, br_drawable_kind_t kind);
+
 int         br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t camera_kind);
 
 // Platform specific

@@ -201,6 +201,16 @@ float br_animf_get_target(br_anims_t* anims, int anim_handle) {
   return anim.f.target;
 }
 
+float* br_animf_get_targetp(br_anims_t* anims, int anim_handle) {
+  br_anim_t* anim = &br_da_get(anims->all, anim_handle);
+  BR_ASSERTF(anim->kind == br_anim_float, "Anim kind should be float, but it's: %d", anim->kind);
+  if (!anim->is_alive) {
+    anim->is_alive = true;
+    brfl_push(anims->alive, anim_handle);
+  }
+  return &anim->f.target;
+}
+
 void br_anim2d_set(br_anims_t* anims, int anim_handle, br_vec2d_t target_value) {
   br_anim_t* anim = &br_da_get(anims->all, anim_handle);
   BR_ASSERTF(anim->kind == br_anim_vec2d, "Anim kind should be vec2d, but it's: %d", anim->kind);
@@ -281,6 +291,16 @@ void br_animex_set(br_anims_t* anims, int anim_handle, br_extent_t target_value)
     anim->is_alive = true;
     brfl_push(anims->alive, anim_handle);
   }
+}
+
+void br_animex_set_curent(br_anims_t* anims, int anim_handle, br_extent_t value) {
+  br_anim_t* anim = &br_da_get(anims->all, anim_handle);
+  BR_ASSERTF(anim->kind == br_anim_extent, "Anim kind should be extent, but it's: %d", anim->kind);
+
+  anim->ex.current = value;
+  if (anim->is_alive) return;
+  anim->is_alive = true;
+  brfl_push(anims->alive, anim_handle);
 }
 
 br_extent_t br_animex(br_anims_t* anims, int anim_handle) {

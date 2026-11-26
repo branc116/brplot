@@ -27,17 +27,47 @@
 #define BRUI_ANIMEX(ANIM_HANDLE) br_animex(&brui_state.uiw->anims, (ANIM_HANDLE))
 #define BRUI_ANIMEXS(ANIM_HANDLE, VALUE) br_animex_set(&brui_state.uiw->anims, (ANIM_HANDLE), (VALUE))
 
+#define BRUI_TOF(RET, FUNC_NAME)                                    \
+  RET FUNC_NAME ## f(const char* fmt, ...) {                        \
+    brui_state.scrach.len = 0;                                      \
+    va_list args;                                                   \
+    va_start(args, fmt);                                            \
+    br_str_printfvalloc(&brui_state.scrach, fmt, args);             \
+    va_end(args);                                                   \
+                                                                    \
+    va_start(args, fmt);                                            \
+    br_strv_t strv = br_str_printfv(&brui_state.scrach, fmt, args); \
+    va_end(args);                                                   \
+                                                                    \
+    return FUNC_NAME(strv);                                         \
+  }                                                                 \
+
+#define BRUI_TOF1(RET, FUNC_NAME, ARG_TYPE, ARG_NAME)               \
+  RET FUNC_NAME ## f(ARG_TYPE ARG_NAME, const char* fmt, ...) {     \
+    brui_state.scrach.len = 0;                                      \
+    va_list args;                                                   \
+    va_start(args, fmt);                                            \
+    br_str_printfvalloc(&brui_state.scrach, fmt, args);             \
+    va_end(args);                                                   \
+                                                                    \
+    va_start(args, fmt);                                            \
+    br_strv_t strv = br_str_printfv(&brui_state.scrach, fmt, args); \
+    va_end(args);                                                   \
+                                                                    \
+    return FUNC_NAME(ARG_NAME, strv);                               \
+  }                                                                 \
+
 #if 1
-#define BRUI_LOG(fmt, ...) do { \
-  if (brui_state.log == false) break; \
-  for (size_t i = 0; i < brui_state.len; ++i) { \
-    printf("  "); \
-  } \
-  if (brui_state.len > 0) { \
+#define BRUI_LOG(fmt, ...) do {                                                                  \
+  if (brui_state.log == false) break;                                                            \
+  for (size_t i = 0; i < brui_state.len; ++i) {                                                  \
+    printf("  ");                                                                                \
+  }                                                                                              \
+  if (brui_state.len > 0) {                                                                      \
     printf("[CUR:%.3f,%.3f][LIMIT:%.2f,%.2f,%.2f,%.2f][PSUM:%.2f %.2f][TOPZ:%d,STARTZ:%d] " fmt "\n", TOP.cur_pos.x, TOP.cur_pos.y, BR_BB_(TOP.limit), TOP.psum.x, TOP.psum.y, TOP.z, TOP.start_z, ##__VA_ARGS__); \
-  } else { \
-    printf(fmt "\n", ##__VA_ARGS__); \
-  } \
+  } else {                                                                                       \
+    printf(fmt "                                                                                 \n", ##__VA_ARGS__);                                                                                              \
+  }                                                                                              \
 } while(0)
 #else
 #define BRUI_LOG(...)
@@ -519,18 +549,10 @@ void brui_frame_end(brui_window_t* uiw) {
   uiw->mouse.click = false;
 }
 
-bool brui_buttonf(const char* fmt, ...) {
-  brui_state.scrach.len = 0;
-  va_list args;
-  va_start(args, fmt);
-  br_str_printfvalloc(&brui_state.scrach, fmt, args);
-  va_end(args);
+BRUI_TOF(bool, brui_button);
 
-  va_start(args, fmt);
-  br_strv_t strv = br_str_printfv(&brui_state.scrach, fmt, args);
-  va_end(args);
-
-  return brui_button(strv);
+BR_EXPORT float brui_content_height(void) {
+  return TOP.cur_content_height;
 }
 
 brui_stack_el_t brui_stack_el(void) {
@@ -625,6 +647,7 @@ brui_pop_t brui_pop(void) {
 
   float width = BR_BBW(TOP.limit) - 2 * fminf(TOP2.psum.x, TOP.psum.x);
   float height = TOP.cur_content_height;
+  int popping_res = TOP.cur_resizable;
   br_size_t size = BR_SIZE(width, height);
   br_vec2_t c2 = TOP2.cur_pos;
   br_bb_t bb = BR_BB(c2.x, c2.y, c2.x + size.width, c2.y + size.height);
@@ -645,7 +668,11 @@ brui_pop_t brui_pop(void) {
 
   BRUI_LOG("Pre pop ex: [%.2f,%.2f,%.2f,%.2f]", BR_BB_(bb));
   brui_pop_text();
-  brui_cur_push(content_height + TOP.padding.y);
+  if (TOP.cur_resizable == popping_res) {
+    brui_cur_push(content_height + TOP.padding.y);
+  } else {
+    brui_cur_push(0);
+  }
   BRUI_LOG("pop");
   return (brui_pop_t) { .clicked = clicked, .hovered = hovered, .bb = bb };
 }
@@ -673,20 +700,7 @@ br_size_t brui_text(br_strv_t strv) {
   brui_cur_push(size.height + TOP.padding.y);
   return size;
 }
-
-br_size_t brui_textf(const char* fmt, ...) {
-  brui_state.scrach.len = 0;
-  va_list args;
-  va_start(args, fmt);
-  br_str_printfvalloc(&brui_state.scrach, fmt, args);
-  va_end(args);
-
-  va_start(args, fmt);
-  br_strv_t strv = br_str_printfv(&brui_state.scrach, fmt, args);
-  va_end(args);
-
-  return brui_text(strv);
-}
+BRUI_TOF(br_size_t, brui_text);
 
 void brui_text_at(br_strv_t strv, br_vec2_t at) {
   float font_size = brui_text_size();
@@ -1171,26 +1185,26 @@ bool brui_slideri(br_strv_t text, int* value) {
   return false;
 }
 
-grid_t grid_begin(int cols) {
-  BR_ASSERTF(cols > 0, "There should be more than 0 collumns in the grid.. Requested is: %d", cols);
-  grid_t grid = { .cur = 0, .cols = cols };
+void brui_grid_begin(brui_grid_t* grid, int cols) {
+  BR_ASSERTF(cols > 0, "There should be more than 0 colums in the grid.. Requested is: %d", cols);
+  grid->cur = 0;
+  grid->cols = cols;
+  grid->splits.len = 0;
 
-  br_da_push(grid.splits, BRUI_SPLITA(10));
+  br_da_push(grid->splits, BRUI_SPLITA(10));
   for (int i = 0; i < cols; ++i) {
-    br_da_push(grid.splits, BRUI_SPLITR(1));
+    br_da_push(grid->splits, BRUI_SPLITR(1));
   }
-  br_da_push(grid.splits, BRUI_SPLITA(10));
+  br_da_push(grid->splits, BRUI_SPLITA(10));
 
-  return grid;
+  brui_vsplitarr(grid->splits.len, grid->splits.arr);
+  brui_vsplit_pop(); // PADDING
+  brui_push();
+  grid->cur = 0;
 }
 
-void grid_next(grid_t* g) {
-  if (g->cur == 0) {
-    brui_vsplitarr(g->splits.len, g->splits.arr);
-    brui_vsplit_pop(); // PADDING
-    brui_push();
-    g->cur = 1;
-  } else if (g->cur < g->cols) {
+void brui_grid_next(brui_grid_t* g) {
+  if (g->cur < g->cols) {
     brui_pop();
     brui_vsplit_pop();
     brui_push();
@@ -1206,12 +1220,11 @@ void grid_next(grid_t* g) {
   }
 }
 
-void grid_end(grid_t* g) {
+void brui_grid_end(brui_grid_t* g) {
   if (g->cur > 0) {
     brui_pop();
     while (brui_vsplit_pop());
   }
-  br_da_free(g->splits);
 }
 
 void brui_vsplit(int n) {
@@ -1234,6 +1247,87 @@ void brui_vsplit(int n) {
     el->limits = TOP.limit;
     el->z = TOP.z + 1;
   }
+}
+
+bool brui_dropdown(bool* is_opened, br_strv_t value) {
+  bool was_open = *is_opened;
+  if (brui_button(value)) {
+    *is_opened = !was_open;
+  }
+
+  if (*is_opened) {
+    int parent_i = TOP.cur_resizable;
+    if (was_open) {
+      if (brui_state.action.dropdown.parent_resizable_i != parent_i) {
+        return false;
+      }
+    } else {
+      brui_state.action.kind = brui_action_dropdowning;
+      brui_state.action.dropdown.is_opened = is_opened;
+      brui_state.action.dropdown.parent_resizable_i = parent_i;
+      brui_state.action.dropdown.opened_frames_count = 0;
+    }
+
+    br_vec2_t pos = TOP.cur_pos;
+    float content_height = TOP.cur_content_height;
+
+    br_extent_t ex = { .pos = TOP.cur_pos, .width = TOP.limit.max_x - TOP.limit.min_x - 2*TOP.psum.x - 50, .height = 0 };
+    ex.pos = pos;
+    ex.pos.y -= TOP.padding.y;
+    ex.pos.x += 2;
+
+    brui_resizable_temp_push_t res = brui_resizable_temp_push2(BR_STRL("Dropdown"), ex, parent_i, false);
+    res.res->title_enabled = false;
+
+    brui_resizable_t* parent_res = &br_da_get(brui_state.uiw->resizables, parent_i);
+
+    res.res->dropdown_start_content_height = content_height;
+    res.res->dropdown_is_opened = is_opened;
+
+    ex.height = 100;
+    BRUI_ANIMEXS(res.res->cur_extent_ah, ex);
+    BR_LOGI("z=%d max_Z=%d", TOP.z, parent_res->max_z);
+    return true;
+  }
+
+  return false;
+}
+BRUI_TOF1(bool, brui_dropdown, bool*, is_opened)
+
+bool brui_dropdown_item(int value, br_strv_t text) {
+  if (brui_button(text)) {
+    brui_resizable_t* res = &br_da_get(brui_state.uiw->resizables, TOP.cur_resizable);
+    res->dropdown_was_selected = true;
+    res->dropdown_selected_value = value;
+    return true;
+  }
+
+  return false;
+}
+BRUI_TOF1(bool, brui_dropdown_item, int, value);
+
+brui_dropdown_result_t brui_dropdown_end(void) {
+  brui_resizable_t* res = &br_da_get(brui_state.uiw->resizables, TOP.cur_resizable);
+
+  br_extent_t ex = BRUI_ANIMEX(res->cur_extent_ah);
+  ex.height = TOP.cur_content_height + TOP.padding.y;
+  BRUI_ANIMEXS(res->cur_extent_ah, ex);
+
+  brui_dropdown_result_t result = {
+    .was_selected = res->dropdown_was_selected,
+    .selected_value = res->dropdown_selected_value
+  };
+  brui_resizable_temp_pop();
+  TOP.cur_content_height = res->dropdown_start_content_height;
+
+
+  if (result.was_selected || (brui_state.action.dropdown.opened_frames_count > 2 && brui_state.uiw->mouse.click)) {
+    *res->dropdown_is_opened = false;
+    brui_state.action.kind = brui_action_none;
+  }
+  brui_state.action.dropdown.opened_frames_count += 1;
+
+  return result;
 }
 
 void brui_vsplitarr(int n, brui_split_t* splits) {
@@ -2374,7 +2468,7 @@ br_vec2_t brui_resizable_to_global(int resizable_handle, br_vec2_t pos) {
 }
 
 
-brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id) {
+brui_resizable_temp_push_t brui_resizable_temp_push2(br_strv_t id, br_extent_t ex, int parent, bool should_maximize) {
   // TODO: Handle hash collisions
 
   if (-1 != brui_state.rs_temp_last) LOGF("Can't have temp resizables in temp resizables, yet");
@@ -2391,7 +2485,7 @@ brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id) {
   brsp_id_t title_id = -1;
   if (index < 0) {
     state.was_drawn = true;
-    state.resizable_handle = brui_resizable_new(&brui_state.uiw->resizables, BR_EXTENT(0, 0, 100, 100), 0);
+    state.resizable_handle = brui_resizable_new(&brui_state.uiw->resizables, ex, parent);
     state.is_deleted = false;
     stbds_hmput(brui_state.temp_res, hash, state);
     title_id = brsp_push(&brui_state.uiw->sp, id);
@@ -2401,7 +2495,7 @@ brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id) {
     if (state.is_deleted) {
       just_created = true;
       brui_state.temp_res[index].value.is_deleted = false;
-      brui_state.temp_res[index].value.resizable_handle = brui_resizable_new(&brui_state.uiw->resizables, BR_EXTENT(0, 0, 100, 100), 0);
+      brui_state.temp_res[index].value.resizable_handle = brui_resizable_new(&brui_state.uiw->resizables, ex, parent);
       state = brui_state.temp_res[index].value;
       title_id = brsp_push(&brui_state.uiw->sp, id);
     }
@@ -2411,21 +2505,26 @@ brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id) {
   brui_state.rs_temp_last = state.resizable_handle;
   brui_resizable_t* res = brui_resizable_push(state.resizable_handle);
   if (title_id > -1) res->title_id = title_id;
-  if (just_created) {
-    br_extent_t ex = BRUI_ANIMEX(BRUI_RS(0).cur_extent_ah);
-    ex.width -= 100;
-    ex.height -= 100;
-    ex.x += 50;
-    ex.y += 50;
+  if (just_created && should_maximize) {
+    br_extent_t maximize_ex = BRUI_ANIMEX(BRUI_RS(0).cur_extent_ah);
+    maximize_ex.width -= 100;
+    maximize_ex.height -= 100;
+    maximize_ex.x += 50;
+    maximize_ex.y += 50;
     BRUI_ANIMEXS(res->cur_extent_ah, ex);
   }
   return (brui_resizable_temp_push_t) { .res = res, .resizable_handle = state.resizable_handle, .just_created = just_created };
+}
+
+brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id) {
+  return brui_resizable_temp_push2(id, BR_EXTENT(0, 0, 100, 100), 0, true);
 }
 
 bool brui_resizable_temp_pop(void) {
   int id = brui_state.rs_temp_last;
   br_strv_t handle = brui_state.rs_temp_last_str;
   bool is_hidden = brui_resizable_is_hidden(id);
+  float height = TOP.limit.max_y - TOP.limit.min_y;
   brui_resizable_pop();
   brui_state.rs_temp_last = -1;
   if (is_hidden) {

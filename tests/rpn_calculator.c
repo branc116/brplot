@@ -106,70 +106,18 @@ static void draw_display(void) {
   brui_pop();
 }
 
-typedef struct {
-  int cur;
-  int cols;
-  struct {
-    brui_split_t* arr;
-    int len, cap;
-  } splits;
-} grid_t;
-
-grid_t grid_begin(int cols) {
-  BR_ASSERTF(cols > 0, "There should be more than 0 collumns in the grid.. Requested is: %d", cols);
-  grid_t grid = { .cur = 0, .cols = cols };
-
-  br_da_push(grid.splits, BRUI_SPLITA(10));
-  for (int i = 0; i < cols; ++i) {
-    br_da_push(grid.splits, BRUI_SPLITR(1));
-  }
-  br_da_push(grid.splits, BRUI_SPLITA(10));
-
-  return grid;
-}
-
-void grid_next(grid_t* g) {
-  if (g->cur == 0) {
-    brui_vsplitarr(g->splits.len, g->splits.arr);
-    brui_vsplit_pop(); // PADDING
-    brui_push();
-    g->cur = 1;
-  } else if (g->cur < g->cols) {
-    brui_pop();
-    brui_vsplit_pop();
-    brui_push();
-    g->cur += 1;
-  } else {
-    brui_pop();
-    brui_vsplit_pop(); // PADDING
-    brui_vsplit_pop();
-    brui_vsplitarr(g->splits.len, g->splits.arr);
-    brui_vsplit_pop(); // PADDING
-    brui_push();
-    g->cur = 1;
-  }
-}
-
-void grid_end(grid_t* g) {
-  if (g->cur > 0) {
-    brui_pop();
-    while (brui_vsplit_pop());
-  }
-  br_da_free(g->splits);
-}
-
 static void draw_functions(void) {
   brui_push();
     brui_text_size_set(32.f*scale);
-    grid_t g = grid_begin(5);
-#define X(NAME, MIN_ARGS, INSERT_AFTER) grid_next(&g); \
+    brui_grid_t g = brui_grid_begin(5);
+#define X(NAME, MIN_ARGS, INSERT_AFTER) brui_grid_next(&g); \
     if (brui_button(BR_STRL(#NAME))) { \
       rpn_##NAME(); \
     }
     RPN_FUNCS(X)
 #undef X
 
-    grid_end(&g);
+    brui_grid_end(&g);
   brui_pop();
 }
 

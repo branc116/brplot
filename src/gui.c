@@ -841,6 +841,55 @@ void brgui_draw_add_expression(br_plotter_t* br) {
   }
 }
 
+static br_extent_t brgui_drawable_icon(br_drawable_kind_t drawable, int font_size) {
+  switch (drawable) {
+    case br_drawable_grid:         return br_icon_grid(font_size);
+    case br_drawable_data:         return br_icon_data(font_size);
+    case br_drawable_grid_numbers: return br_icon_numbers(font_size);
+    default: BR_TODO("Unknown drawable: %d", drawable);
+  }
+}
+
+static void brgui_drawable_title(br_drawable_t drawable) {
+  brtr_stack_el_t* tr = brtr_state();
+  br_extent_t icon = brgui_drawable_icon(drawable.kind, tr->font_size);
+
+  br_strv_t title = {0};
+  switch (drawable.kind) {
+    case br_drawable_grid:         title = BR_STRL("Grid"); break;
+    case br_drawable_data:         title = BR_STRL("Data"); break;
+    case br_drawable_grid_numbers: title = BR_STRL("Axis Numbers"); break;
+    default: BR_TODO("Unknown drawable: %d", drawable.kind);
+  }
+
+  brui_vsplitvp(2, BRUI_SPLITA(tr->font_size), BRUI_SPLITR(1));
+    brui_icon(tr->font_size, icon, tr->background, tr->forground);
+  brui_vsplit_pop();
+    brui_text(title);
+  brui_vsplit_pop();
+}
+
+static bool brgui_drawable_icon_button(br_drawable_kind_t drawable) {
+  brtr_stack_el_t* tr = brtr_state();
+  return brui_button_icon(BR_SIZE(tr->font_size, tr->font_size), brgui_drawable_icon(drawable, tr->font_size));
+}
+
+static void brgui_animf(br_anims_t* anims, int handle, br_strv_t name) {
+  float* value = br_animf_get_targetp(anims, handle);
+  if (brui_sliderf(name, value)) {
+    br_animf_set(anims, handle, *value);
+  }
+}
+
+static void brgui_animb(br_anims_t* anims, int handle, br_strv_t name) {
+  float* value = br_animf_get_targetp(anims, handle);
+  bool valueb = *value > 0.5;
+  if (brui_checkbox(name, &valueb)) {
+    *value = valueb ? 1.f : 0.f;
+    br_animf_set(anims, handle, *value);
+  }
+}
+
 static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
   br_plot_t* plot = &br_da_get(br->plots, plot_i);
   br_anims_t* anims = &br->uiw.anims;
@@ -862,7 +911,6 @@ static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
         brui_maxy_set(brui_min_y() + icon_size);
         brui_textf("Plot");
       brui_vsplit_pop();
-      brui_text(BR_STRL("_______________________________________________________"));
       if (brui_button(BR_STRL("Remove Plot"))) {
         ret = true;
       }
@@ -872,12 +920,42 @@ static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
         br_drawable_t* drawable = &br_da_get(br->drawables, drawable_i);
         brtr_stack_el_t* tr_state = brtr_state();
         brui_push();
-          float drawable_icon_size = icon_size*1.2f;
-          brui_vsplitvp(2, BRUI_SPLITA(drawable_icon_size), BRUI_SPLITR(1));
-            brui_icon(drawable_icon_size, br_icon_grid(drawable_icon_size), tr_state->background, tr_state->forground);
-          brui_vsplit_pop();
-            brui_text(BR_STRL("Grid"));
-          brui_vsplit_pop();
+          brgui_drawable_title(*drawable);
+
+          if (brui_dropdownf(&drawable->ui_camera_select, "Camera %d", drawable->camera_i)) {
+            brfl_foreach(i, br->cameras) {
+              brui_dropdown_itemf(i, "Camera %d", i);
+            }
+            brui_dropdown_result_t result = brui_dropdown_end(); 
+            if (result.was_selected) {
+              drawable->camera_i = result.selected_value;
+            }
+          }
+
+          if (drawable->kind == br_drawable_data) {
+            br_strv_t selected_data_name = BR_STRL("Data Unselected");
+            br_data_t* selected_data = br_data_get1(br->groups, drawable->group_id);
+            if (selected_data) {
+              selected_data_name = brsp_get(br->uiw.sp, selected_data->name);
+            }
+            if (brui_dropdown(&drawable->ui_data_select, selected_data_name)) {
+              brfl_foreach(i, br->groups) {
+                br_data_t data = br_da_get(br->groups, i);
+                br_strv_t name = brsp_get(br->uiw.sp, data.name);
+
+                brui_dropdown_item(data.group_id, name);
+              }
+
+              brui_dropdown_result_t result = brui_dropdown_end(); 
+              if (result.was_selected) {
+                drawable->group_id = result.selected_value;
+              }
+            }
+          }
+          brgui_animf(anims, drawable->thickness_ah, BR_STRL("Thickeness"));
+          brgui_animf(anims, drawable->highlight_thickness_ah, BR_STRL("Thickness major"));
+          brgui_animb(anims, drawable->visible_ah, BR_STRL("Visible"));
+
           if (brui_buttonf("New Camera")) {
             int camera_i = br_plotter_add_camera(br, br_camera_2d);
             drawable->camera_i = camera_i;
@@ -890,27 +968,29 @@ static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
         drawable_i = drawable->next_i;
       }
 
-      if (brui_button(BR_STRL("Add Grid"))) {
-        br_drawable_t grid = {
-          .kind = br_drawable_grid,
-          .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
-          .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
-          .visible_ah = br_animf_new(anims, 1, 1),
-          .camera_i = br_plot_active_camera_index(br, plot_i),
-        };
-        br_plot_add_drawable(plot_i, grid);
+      if (brui_collapsable(BR_STRL("Add New"), &plot->ui_add_new)) {
+        br_drawable_t to_add = { 0 };
+        brui_grid_begin(&plot->ui_add_new_grid, 4);
+          if (brgui_drawable_icon_button(br_drawable_grid)) {
+            to_add = br_drawable_init(br, plot_i, br_drawable_grid);
+          }
+        brui_grid_next(&plot->ui_add_new_grid);
+          if (brui_button(BR_STRL("3D Grid"))) {
+            to_add = br_drawable_init(br, plot_i, br_drawable_grid);
+            to_add.camera_i = br_plotter_add_camera(br, br_camera_3d);
+          }
+        brui_grid_next(&plot->ui_add_new_grid);
+          if (brgui_drawable_icon_button(br_drawable_data)) {
+            to_add = br_drawable_init(br, plot_i, br_drawable_data);
+          }
+        brui_grid_end(&plot->ui_add_new_grid);
+
+        if (to_add.kind != br_drawable_free) {
+          br_plot_add_drawable(plot_i, to_add);
+        }
+        brui_collapsable_end();
       }
-      if (brui_button(BR_STRL("Add 3D Grid"))) {
-        br_drawable_t grid = {
-          .kind = br_drawable_grid,
-          .highlight_thickness_ah = br_animf_new(anims, 2.f, 2.f),
-          .thickness_ah = br_animf_new(anims, 1.5f, 1.5f),
-          .visible_ah = br_animf_new(anims, 1, 1),
-          .camera_i = br_plotter_add_camera(br, br_camera_3d)
-        };
-        br_plot_add_drawable(plot_i, grid);
-      }
-      brui_button(BR_STRL("Add Data"));
+
 
       brui_text_size_set(og_text_size*1.2f);
       brui_checkbox(BR_STRL("Follow"), &plot->follow);

@@ -1,6 +1,7 @@
 #pragma once
-#include "src/br_math.h"
+#include "include/brui.h"
 #include "src/br_data.h"
+#include "src/br_math.h"
 
 #include <stddef.h>
 
@@ -24,6 +25,9 @@ typedef struct br_drawable_t {
   int visible_ah;
 
   int group_id; // Only for line
+
+  bool ui_camera_select;
+  bool ui_data_select;
 } br_drawable_t;
 
 typedef struct br_drawables_t {
@@ -50,6 +54,9 @@ typedef struct br_plot_t {
 
   bool follow;
   bool is_deleted;
+
+  brui_collapse_t ui_add_new;
+  brui_grid_t ui_add_new_grid;
 } br_plot_t;
 
 typedef struct br_plots_t {
