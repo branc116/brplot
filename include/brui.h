@@ -106,7 +106,8 @@ typedef enum {
 typedef enum brui_action_kind_t {
   brui_action_none = 0,
   brui_action_sliding,
-  brui_action_typing
+  brui_action_typing,
+  brui_action_dropdowning
 } brui_action_kind_t;
 
 typedef struct brui_pop_t {
@@ -134,6 +135,11 @@ typedef struct brui_action_t {
     br_vec2_t drag_ancor_point;
   } slider;
   brui_action_text_t text;
+  struct {
+    bool* is_opened;
+    int parent_resizable_i;
+    int opened_frames_count;
+  } dropdown;
 } brui_action_t;
 
 typedef struct brui_resizable_t {
@@ -145,6 +151,12 @@ typedef struct brui_resizable_t {
   int title_height_ah;
   int scroll_offset_percent_ah;
   int cur_extent_ah;
+
+  bool  dropdown_was_selected;
+  int   dropdown_selected_value;
+  float dropdown_start_content_height;
+  bool* dropdown_is_opened;
+
   float full_height;
   br_extent_t ancor_none_extent;
   bool is_hoverd;
@@ -188,14 +200,19 @@ typedef struct brui_split_t {
   };
 } brui_split_t;
 
-typedef struct grid_t {
+typedef struct brui_grid_t {
   int cur;
   int cols;
   struct {
     brui_split_t* arr;
     int len, cap;
   } splits;
-} grid_t;
+} brui_grid_t;
+
+typedef struct brui_dropdown_result_t {
+  bool was_selected;
+  int selected_value;
+} brui_dropdown_result_t;
 
 typedef struct brui_window_t {
   brpl_window_t pl; // Platform window
@@ -253,7 +270,10 @@ BR_EXPORT void brui_frame_end(brui_window_t* ui_window);
 
 BR_EXPORT bool brui_buttonf(const char* fmt, ...);
 
+BR_EXPORT float brui_content_height(void);
+
 BR_EXPORT brui_resizable_temp_push_t brui_resizable_temp_push(br_strv_t id);
+BR_EXPORT brui_resizable_temp_push_t brui_resizable_temp_push2(br_strv_t id, br_extent_t ex, int parent, bool should_maximize);
 BR_EXPORT bool brui_resizable_temp_pop(void);
 
 #endif
