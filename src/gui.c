@@ -41,7 +41,6 @@ static void brgui_draw_about(br_plotter_t* br);
 static void brgui_draw_add_expression(br_plotter_t* br);
 static void brgui_draw_show_data(brgui_show_data_t* d, br_datas_t datas);
 static void brgui_draw_help(br_plotter_t* br);
-static void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable);
 static void brgui_draw_csv_manager(brsp_t* sp, brgui_csv_reader_t* reader, br_csv_parser_t* parser, br_datas_t* datas);
 
 #if defined(BR_HAS_MEMORY)
@@ -983,6 +982,11 @@ static bool brgui_draw_plot_menu(br_plotter_t* br, int plot_i) {
           if (brgui_drawable_icon_button(br_drawable_data)) {
             to_add = br_drawable_init(br, plot_i, br_drawable_data);
           }
+        brui_grid_next(&plot->ui_add_new_grid);
+          if (brgui_drawable_icon_button(br_drawable_grid_numbers)) {
+            to_add = br_drawable_init(br, plot_i, br_drawable_grid_numbers);
+            to_add.direction = BR_VEC2(1, 0);
+          }
         brui_grid_end(&plot->ui_add_new_grid);
 
         if (to_add.kind != br_drawable_free) {
@@ -1307,22 +1311,30 @@ static void brgui_draw_about(br_plotter_t* br) {
   if (brui_resizable_temp_pop()) br->ui.show_about = false;
 }
 
-void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable) {
+void brgui_draw_grid_numbers(br_plotter_t* br, int texture_id, br_drawable_t drawable) {
   BR_LOGW("TODO Drwable refactor");
-  // TODO 2D/3D
-  //assert(plot->kind == br_plot_kind_2d);
-  /*
-  if(plot->kind != br_plot_kind_2d) return;
+  BR_ASSERT(drawable.kind == br_drawable_grid_numbers);
 
+  br_anims_t* anims = &br->uiw.anims;
   BR_PROFILE_START("draw_grid_numbers");
-  br_extent_t vpf = brgl_framebuffer_last_draw_extent(texture_id);
-  br_camera_2d_t camera = br_da_get(plotter->cameras).2d;
-  br_extentd_t r = br_camera_apply_extent(camera, vpf);
-  char* scrach = br_scrach_get(128);
-  br_vec2d_t sz = BR_VEC2_TOD(vpf.size.vec);
-  brtr_stack_el_t* el = brtr_state();
-  el->z = BR_Z_MAX/2;
+    br_camera_t camera = br_da_get(br->cameras, drawable.camera_i);
+    BR_ASSERT(camera.kind == br_camera_2d);
 
+    br_extent_t vpf = brgl_framebuffer_last_draw_extent(texture_id);
+    br_extentd_t r = br_cam2d_unapply_extent(camera.cam2d, vpf);
+    br_vec2d_t sz = BR_VEC2_TOD(vpf.size.vec);
+    brtr_stack_el_t* el = brtr_state_push();
+      el->z = BR_Z_MAX/2;
+      br_vec2_t dir = drawable.direction;
+      br_vec2d_t zoom = br_anim2d(anims, camera.cam2d.zoom_ah);
+      br_vec2d_t scaled_dir = br_vec2d_mul(BR_VEC2_TOD(dir), zoom);
+      br_vec2d_t pos = BR_VEC2D(0, 0);
+      el->pos = br_cam2d_apply(camera.cam2d, pos, vpf);
+      brtr_push(br_scrach_printf("%f", 0));
+    brtr_state_pop();
+  BR_PROFILE_END("draw_grid_numbers");
+
+  /*
   if (r.height > 0.f) {
     double exp = floor(log10(r.height / 2.f));
     if (false == isnan(exp)) {
@@ -1375,8 +1387,6 @@ void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_
       }
     }
   }
-  end: BR_PROFILE_END("draw_grid_numbers");
-  br_scrach_free();
   */
 }
 

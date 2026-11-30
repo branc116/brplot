@@ -26,6 +26,8 @@ typedef struct br_drawable_t {
 
   int group_id; // Only for line
 
+  br_vec2_t direction;
+
   bool ui_camera_select;
   bool ui_data_select;
 } br_drawable_t;

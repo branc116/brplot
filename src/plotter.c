@@ -710,7 +710,7 @@ void br_plotter_plot_draw(br_plotter_t* plotter, int plot_i) {
         br_plotter_grid_draw(plotter, drawable_i, plot.texture_id);
       } break;
       case br_drawable_grid_numbers: {
-        BR_TODO("Numbers");
+        brgui_draw_grid_numbers(plotter, plot.texture_id, drawable);
       } break;
       default: {
         BR_TODO("Drawable %d", drawable.kind);

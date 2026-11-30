@@ -162,6 +162,8 @@ br_drawable_t br_drawable_init(br_plotter_t* br, int plot_i, br_drawable_kind_t 
 
 int         br_plotter_add_camera(br_plotter_t* br, br_camera_kind_t camera_kind);
 
+void brgui_draw_grid_numbers(br_plotter_t* plotter, int texture_id, br_drawable_t drawable);
+
 // Platform specific
 void br_plotter_init_specifics_platform(br_plotter_t* br, int width, int height);
 void br_plotter_deinit_specifics_platform(br_plotter_t* br);
